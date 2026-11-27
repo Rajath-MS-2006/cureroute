@@ -8,6 +8,8 @@ import { useTriage } from "@/hooks/useTriage";
 import { loadHistory, type HistoryEntry } from "@/lib/history";
 import Header, { Logo } from "@/components/Header";
 import Composer from "@/components/Composer";
+import BodyMap from "@/components/BodyMap";
+import ProfileCard from "@/components/ProfileCard";
 import Conversation from "@/components/Conversation";
 import ResultsPanel from "@/components/ResultsPanel";
 import PharmacyMap from "@/components/PharmacyMap";
@@ -102,6 +104,16 @@ function Shell() {
                 {phase === "idle" && <Hero />}
 
                 {phase === "idle" && <Composer triage={triage} mode="start" />}
+
+                {phase === "idle" && (
+                  <div className="grid gap-4 md:grid-cols-2 items-start">
+                    <BodyMap
+                      draft={triage.draft}
+                      onPick={(word) => triage.setDraft((d) => (d.trim() ? `${d.trim().replace(/[,.]$/, "")}, ${word}` : word))}
+                    />
+                    <ProfileCard profile={triage.profile} onChange={triage.setProfile} />
+                  </div>
+                )}
 
                 {phase === "idle" && <Examples onPick={(text) => triage.setDraft(text)} />}
 

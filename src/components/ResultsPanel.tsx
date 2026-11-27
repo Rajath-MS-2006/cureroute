@@ -4,6 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertOctagon,
   AlertTriangle,
+  BellRing,
+  ExternalLink,
+  History,
+  QrCode,
   CheckCircle2,
   ClipboardCheck,
   Copy,
@@ -26,6 +30,9 @@ import type { UIStrings } from "@/i18n/en";
 import type { TriageResult, Urgency } from "@/types";
 import type { UiError } from "@/lib/errors";
 import { cleanSlot, parseReport, severityWasUnspecified, stripMarkdown, urgencyOf, type ParsedReport } from "@/lib/assessment";
+import { assessRisk, compareChecks, finalUrgency, sharesSymptoms, type Trend } from "@/lib/risk";
+import { historyEnabled, loadHistory } from "@/lib/history";
+import DoctorSummary from "@/components/DoctorSummary";
 import { Button, Card, ErrorAlert, RichText, SectionTitle, cx } from "@/components/ui";
 import { speakable, stopSpeaking, useSpeaker, type SpeechSegment } from "@/lib/speaker";
 import SpeedControl from "@/components/SpeedControl";
@@ -36,6 +43,30 @@ const LEVEL = {
   routine: { icon: Stethoscope, tone: "info", ring: "border-accent/40", soft: "bg-accent/10", text: "text-accent", dot: "bg-accent" },
   selfcare: { icon: CheckCircle2, tone: "success", ring: "border-success/40", soft: "bg-success/10", text: "text-success", dot: "bg-success" },
 } as const;
+
+/** Calendar reminder for tomorrow 9:00 local time (.ics works with phone and desktop calendars). */
+function downloadReminder(title: string, body: string) {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  d.setHours(9, 0, 0, 0);
+  const stamp = (x: Date) => x.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const end = new Date(d.getTime() + 15 * 60_000);
+  const url = typeof window !== "undefined" ? window.location.origin : "";
+  const esc = (v: string) => v.replace(/[\\;,]/g, (c) => `\\${c}`);
+  const ics = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//CureRoute//Reminder//EN", "BEGIN:VEVENT",
+    `UID:${Date.now()}@cureroute`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(d)}`, `DTEND:${stamp(end)}`,
+    `SUMMARY:${esc(title)}`, `DESCRIPTION:${esc(`${body} ${url}`)}`, `URL:${url}`,
+    "BEGIN:VALARM", "TRIGGER:PT0M", "ACTION:DISPLAY", `DESCRIPTION:${esc(title)}`, "END:VALARM",
+    "END:VEVENT", "END:VCALENDAR",
+  ].join("\r\n");
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "cureroute-reminder.ics";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 
 export function urgencyLabel(t: UIStrings, u: Urgency) {
   return { emergency: t.urgEmergency, urgent: t.urgUrgent, routine: t.urgRoutine, selfcare: t.urgSelfcare }[u];
@@ -65,7 +96,7 @@ function reasons(t: UIStrings, r: TriageResult): string[] {
 
 /** Plain-text summary for copy / download. */
 export function summaryText(t: UIStrings, r: TriageResult, report: ParsedReport, locale: string): string {
-  const u = urgencyOf(r);
+  const u = finalUrgency(r);
   const lines = [
     `CureRoute — ${t.resultTitle}`,
     new Date(r.createdAt).toLocaleString(locale),
@@ -107,8 +138,20 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
   const { t, getLocale, currentLanguage } = useLanguage();
   const report = useMemo(() => parseReport(result.message), [result.message]);
   const englishReport = useMemo(() => (result.englishText ? parseReport(result.englishText) : null), [result.englishText]);
-  const urgency = urgencyOf(result);
+  const baseUrgency = urgencyOf(result);
+  const urgency = finalUrgency(result);
+  const raised = urgency !== baseUrgency;
+  const { alerts } = useMemo(() => assessRisk(result, result.profile, result.inputs ?? []), [result]);
   const level = LEVEL[urgency];
+  const [showDoctor, setShowDoctor] = useState(false);
+  // Compare with the most recent earlier check of overlapping symptoms (last 14 days, history must be on).
+  const compare = useMemo(() => {
+    if (readOnly || !historyEnabled()) return null;
+    const prev = loadHistory().find(
+      (e) => e.result.createdAt < result.createdAt && result.createdAt - e.result.createdAt < 14 * 864e5 && sharesSymptoms(e.result, result)
+    );
+    return prev ? { prev: prev.result, trend: compareChecks(prev.result, result) as Trend } : null;
+  }, [readOnly, result]);
   const LevelIcon = level.icon;
   const [copied, setCopied] = useState(false);
   const speaker = useSpeaker();
@@ -124,10 +167,11 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
 
   /** Read aloud: our guidance in the UI language, the backend's report in its own language. */
   const readAloud = () => {
-    const level = urgencyOf(result);
+    const level = finalUrgency(result);
     const guidance = [
       level === "emergency" ? `${t.emergencyTitle}. ${t.emergencyLead}` : urgencyLabel(t, level),
       level === "emergency" ? "" : { urgent: t.urgUrgentDesc, routine: t.urgRoutineDesc, selfcare: t.urgSelfcareDesc }[level],
+      ...alerts.map((a) => t[a.key]),
       ...nextSteps(t, level),
       ...(level === "emergency" ? [] : reasons(t, result)),
     ].filter(Boolean);
@@ -204,7 +248,9 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
             <p className="mt-1 text-sm sm:text-[15px] text-muted">
               {urgency === "emergency"
                 ? t.emergencyLead
-                : { urgent: t.urgUrgentDesc, routine: t.urgRoutineDesc, selfcare: t.urgSelfcareDesc }[urgency]}
+                : raised
+                  ? t.riskRaised
+                  : { urgent: t.urgUrgentDesc, routine: t.urgRoutineDesc, selfcare: t.urgSelfcareDesc }[urgency]}
             </p>
           </div>
         </div>
@@ -255,6 +301,43 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
           </div>
         </div>
       </Card>
+
+      {alerts.length > 0 && (
+        <Card className="p-4 sm:p-5 border-warning/40" role="alert">
+          <SectionTitle icon={<AlertTriangle className="w-4 h-4" />}>{t.alertsTitle}</SectionTitle>
+          <ul className="mt-3 space-y-2">
+            {alerts.map((a) => (
+              <li key={a.key} className={cx("flex gap-2.5 rounded-xl px-3 py-2.5 text-sm text-fg", a.level === "emergency" ? "bg-danger/10" : "bg-warning/10")}>
+                <AlertOctagon className={cx("w-4 h-4 shrink-0 mt-0.5", a.level === "emergency" ? "text-danger" : "text-warning")} aria-hidden />
+                <span>{t[a.key]}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {compare && (
+        <Card className="p-4 sm:p-5">
+          <SectionTitle icon={<History className="w-4 h-4" />}>{t.compareTitle}</SectionTitle>
+          <p className={cx("mt-2 text-sm font-semibold", compare.trend === "better" ? "text-success" : compare.trend === "worse" ? "text-danger" : "text-fg")}>
+            {{ better: t.compareBetter, same: t.compareSame, worse: t.compareWorse }[compare.trend]}
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-3 text-sm">
+            {[
+              { label: fmt(t.compareThen, { date: new Date(compare.prev.createdAt).toLocaleDateString(getLocale(), { dateStyle: "medium" }) }), r: compare.prev },
+              { label: t.compareNow, r: result },
+            ].map(({ label, r }) => (
+              <div key={label} className="rounded-xl bg-surface-2/70 border border-line p-3">
+                <p className="text-xs text-muted">{label}</p>
+                <p className="mt-1 font-medium">{urgencyLabel(t, finalUrgency(r))}</p>
+                <p className="text-xs text-muted mt-0.5">
+                  {t.severityLabel}: {shown(r, "severity") ?? t.notGiven}
+                </p>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       <div className="grid gap-4 md:grid-cols-2">
         {/* What you told us */}
@@ -374,6 +457,16 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
           {speaking ? t.stopReading : t.readAloud}
         </Button>
         <SpeedControl />
+        <Button variant="secondary" onClick={() => setShowDoctor(true)}>
+          <QrCode className="w-4 h-4" aria-hidden />
+          {t.shareDoctor}
+        </Button>
+        {!readOnly && urgency !== "emergency" && (
+          <Button variant="secondary" onClick={() => downloadReminder(t.reminderTitle, t.reminderBody)}>
+            <BellRing className="w-4 h-4" aria-hidden />
+            {t.remindTomorrow}
+          </Button>
+        )}
         <Button variant="secondary" onClick={copy} aria-live="polite">
           {copied ? <CheckCircle2 className="w-4 h-4 text-success" aria-hidden /> : <Copy className="w-4 h-4" aria-hidden />}
           {copied ? t.copied : t.copy}
@@ -393,6 +486,27 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
           </Button>
         )}
       </div>
+
+      {urgency !== "emergency" && (
+        <div className="flex flex-wrap items-center gap-2 text-sm no-print">
+          <span className="text-muted">{t.helplinesTitle}:</span>
+          <a href="tel:104" className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-fg hover:bg-surface-2">
+            <Phone className="w-3.5 h-3.5 text-primary" aria-hidden />
+            {t.helpline104}
+          </a>
+          <a
+            href="https://esanjeevani.mohfw.gov.in/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full border border-line text-fg hover:bg-surface-2"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-primary" aria-hidden />
+            {t.teleconsult}
+          </a>
+        </div>
+      )}
+
+      {showDoctor && <DoctorSummary result={result} onClose={() => setShowDoctor(false)} />}
 
       {!speaking && speaker.missing.length > 0 && (
         <p className="text-xs text-warning" role="status">

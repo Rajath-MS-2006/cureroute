@@ -224,3 +224,11 @@ body {
 }
 .speed-slider:focus-visible { outline: none; }
 .speed-slider:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in oklab, var(--primary) 30%, transparent); }
+
+/* Doctor summary: print only the summary sheet, on white paper */
+@media print {
+  html.print-doctor body * { visibility: hidden !important; }
+  html.print-doctor #doctor-summary,
+  html.print-doctor #doctor-summary * { visibility: visible !important; color: #000 !important; border-color: #bbb !important; }
+  html.print-doctor #doctor-summary { position: absolute; inset: 0 auto auto 0; width: 100%; background: #fff; }
+}

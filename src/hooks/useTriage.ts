@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LanguageCode } from "@/context/LanguageContext";
 import type { ChatMessage, TriageResult } from "@/types";
+import { EMPTY_PROFILE, hasProfile, type Profile } from "@/lib/risk";
 import { toUiError, type UiError } from "@/lib/errors";
 import { addHistory, historyEnabled } from "@/lib/history";
 import {
@@ -69,6 +70,11 @@ export function useTriage(language: LanguageCode) {
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [lastVia, setLastVia] = useState<ChatMessage["via"]>("text");
+  const [profile, setProfile] = useState<Profile>(EMPTY_PROFILE);
+  const profileRef = useRef(profile);
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
   const abortRef = useRef<AbortController | null>(null);
   const imageAbortRef = useRef<AbortController | null>(null);
@@ -147,6 +153,8 @@ export function useTriage(language: LanguageCode) {
         redFlags: data.red_flags ?? [],
         allergies: data.allergies ?? [],
         createdAt: Date.now(),
+        profile: hasProfile(profileRef.current) ? profileRef.current : undefined,
+        inputs: userTexts,
       };
       setSlots(res.slots);
       setAwaiting(null);
@@ -280,6 +288,7 @@ export function useTriage(language: LanguageCode) {
     void postReset(sessionId);
     setSessionId(makeSessionId());
     setAttachment(null);
+    setProfile(EMPTY_PROFILE);
   }, [clearConversation, sessionId]);
 
   /** Start another assessment but keep the server session, so prescription allergies still apply. */
@@ -356,6 +365,8 @@ export function useTriage(language: LanguageCode) {
     capabilities,
     recheck,
     attachment,
+    profile,
+    setProfile,
     send,
     retry,
     cancel,

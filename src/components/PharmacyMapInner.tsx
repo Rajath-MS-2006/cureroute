@@ -6,6 +6,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { Building2, Cross, ExternalLink, Loader2, Navigation, Phone, Pill } from "lucide-react";
 import { fmt, useLanguage } from "@/context/LanguageContext";
+import { openState } from "@/lib/openingHours";
 import type { FacilityType, Pharmacy } from "@/types";
 import { ErrorAlert, cx } from "@/components/ui";
 
@@ -57,11 +58,30 @@ function Recenter({ lat, lng }: { lat: number; lng: number }) {
 
 type Place = Pharmacy & { type: FacilityType; dist: number };
 
+/** "Open now" / "Closed now" from OpenStreetMap opening_hours, shown only when it can be read. */
+function HoursBadge({ hours }: { hours?: string | null }) {
+  const { t } = useLanguage();
+  const st = openState(hours);
+  if (st === "unknown")
+    return hours ? (
+      <span className="max-w-[14rem] truncate" title={hours}>
+        · {hours}
+      </span>
+    ) : null;
+  const map = { always: [t.open24, "bg-success/12 text-success"], open: [t.openNow, "bg-success/12 text-success"], closed: [t.closedNow, "bg-danger/10 text-danger"] } as const;
+  const [label, cls] = map[st];
+  return (
+    <span className={`rounded-full px-1.5 py-px font-medium ${cls}`} title={hours ?? undefined}>
+      {label}
+    </span>
+  );
+}
+
 export default function PharmacyMapInner({ lat, lng }: { lat: number; lng: number }) {
   const { t } = useLanguage();
   const [places, setPlaces] = useState<Place[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [filter, setFilter] = useState<FacilityType | "all">("all");
+  const [filter, setFilter] = useState<FacilityType | "all" | "govt">("all");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -71,7 +91,7 @@ export default function PharmacyMapInner({ lat, lng }: { lat: number; lng: numbe
       setFailed(false);
       setPlaces(null);
       try {
-        const res = await fetch(`/api/places?lat=${lat}&lng=${lng}&radius=3000`, { signal: ctrl.signal });
+        const res = await fetch(`/api/places?lat=${lat.toFixed(3)}&lng=${lng.toFixed(3)}&radius=3000`, { signal: ctrl.signal });
         if (!res.ok) throw new Error(String(res.status));
         const data = (await res.json()) as { facilities?: Pharmacy[] };
         if (!alive) return;
@@ -90,10 +110,16 @@ export default function PharmacyMapInner({ lat, lng }: { lat: number; lng: numbe
   }, [lat, lng, attempt]);
 
   const label: Record<FacilityType, string> = { pharmacy: t.typePharmacy, hospital: t.typeHospital, clinic: t.typeClinic };
-  const shown = useMemo(() => (places ?? []).filter((p) => filter === "all" || p.type === filter), [places, filter]);
+  const shown = useMemo(
+    () => (places ?? []).filter((p) => filter === "all" || (filter === "govt" ? p.govt : p.type === filter)),
+    [places, filter]
+  );
   const counts = useMemo(() => {
-    const c = { pharmacy: 0, hospital: 0, clinic: 0 };
-    (places ?? []).forEach((p) => c[p.type]++);
+    const c = { pharmacy: 0, hospital: 0, clinic: 0, govt: 0 };
+    (places ?? []).forEach((p) => {
+      c[p.type]++;
+      if (p.govt) c.govt++;
+    });
     return c;
   }, [places]);
 
@@ -113,7 +139,7 @@ export default function PharmacyMapInner({ lat, lng }: { lat: number; lng: numbe
               {fmt(t.placesCount, { n: places.length })}
             </span>
             <div className="flex flex-wrap gap-1.5" role="group">
-              {(["all", "pharmacy", "hospital", "clinic"] as const).map((f) => (
+              {(["all", "pharmacy", "hospital", "clinic", "govt"] as const).map((f) => (
                 <button
                   key={f}
                   type="button"
@@ -124,7 +150,7 @@ export default function PharmacyMapInner({ lat, lng }: { lat: number; lng: numbe
                     filter === f ? "bg-primary text-primary-fg border-primary" : "border-line text-muted hover:text-fg hover:bg-surface-2"
                   )}
                 >
-                  {f === "all" ? t.filterAll : label[f]}
+                  {f === "all" ? t.filterAll : f === "govt" ? t.typeGovt : label[f]}
                   {f !== "all" && <span className="ml-1 opacity-70 tabular-nums">{counts[f]}</span>}
                 </button>
               ))}
@@ -182,8 +208,14 @@ export default function PharmacyMapInner({ lat, lng }: { lat: number; lng: numbe
                   </span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-medium text-fg truncate">{p.name === "Unknown Facility" ? t.unnamed : p.name}</span>
-                    <span className="block text-xs text-muted">
+                    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
                       {label[p.type]} · {fmtDist(p.dist)}
+                      <HoursBadge hours={p.openingHours} />
+                      {p.janAushadhi ? (
+                        <span className="rounded-full bg-success/12 text-success px-1.5 py-px font-medium">{t.janAushadhi}</span>
+                      ) : p.govt ? (
+                        <span className="rounded-full bg-info/12 text-info px-1.5 py-px font-medium">{t.govtFacility}</span>
+                      ) : null}
                     </span>
                   </span>
                   {p.phone && (

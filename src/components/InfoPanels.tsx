@@ -31,6 +31,17 @@ export function EmergencySigns() {
           108
         </a>
       </div>
+      <p className="mt-4 text-xs font-semibold uppercase tracking-wider text-subtle">{t.helplinesTitle}</p>
+      <div className="mt-2 grid gap-1.5 text-sm">
+        <a href="tel:108" className="flex items-center gap-2 text-fg hover:text-primary">
+          <Phone className="w-3.5 h-3.5 text-danger" aria-hidden />
+          {t.helpline108}
+        </a>
+        <a href="tel:104" className="flex items-center gap-2 text-fg hover:text-primary">
+          <Phone className="w-3.5 h-3.5 text-primary" aria-hidden />
+          {t.helpline104Desc}
+        </a>
+      </div>
     </Card>
   );
 }

@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { History, Lock, Trash2, X } from "lucide-react";
 import { LANGUAGE_MAP, useLanguage, type LanguageCode } from "@/context/LanguageContext";
 import { clearHistory, historyEnabled, removeHistory, setHistoryEnabled, type HistoryEntry } from "@/lib/history";
-import { cleanSlot, urgencyOf } from "@/lib/assessment";
+import { cleanSlot } from "@/lib/assessment";
+import { finalUrgency } from "@/lib/risk";
 import { urgencyLabel } from "@/components/ResultsPanel";
 import { Button, cx } from "@/components/ui";
 
@@ -125,7 +126,7 @@ export default function HistoryDrawer({ open, onClose, entries, onChange, onOpen
           ) : (
             <ul className="space-y-2">
               {entries.map((e) => {
-                const u = urgencyOf(e.result);
+                const u = finalUrgency(e.result);
                 const symptoms = cleanSlot(e.result.slots.symptoms) ?? e.inputs[0] ?? "—";
                 const lang = LANGUAGE_MAP[(e.language as LanguageCode) in LANGUAGE_MAP ? (e.language as LanguageCode) : "en"];
                 return (

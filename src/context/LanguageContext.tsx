@@ -6,6 +6,7 @@ import { hi } from "@/i18n/hi";
 import { kn } from "@/i18n/kn";
 import { ta } from "@/i18n/ta";
 import { te } from "@/i18n/te";
+import { more, moreEn } from "@/i18n/more";
 
 /** Supported languages. `label` is the English name, `nativeLabel` the name in its own script. */
 export const LANGUAGE_MAP = {
@@ -24,7 +25,7 @@ const STORAGE_KEY = "cureroute.lang";
 
 /** Missing keys fall back to English, so a gap in a translation never shows a blank. */
 const RESOLVED: Record<LanguageCode, UIStrings> = Object.fromEntries(
-  LANGUAGE_CODES.map((code) => [code, { ...en, ...TABLES[code] } as UIStrings])
+  LANGUAGE_CODES.map((code) => [code, { ...en, ...moreEn, ...TABLES[code], ...(code === "en" ? {} : more[code]) } as UIStrings])
 ) as Record<LanguageCode, UIStrings>;
 
 /** Fill {placeholders}. */

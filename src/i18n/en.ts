@@ -267,4 +267,4 @@ export const en = {
   footerTech: "Local NLP pipeline · Maps © OpenStreetMap contributors",
 };
 
-export type UIStrings = typeof en;
+export type UIStrings = typeof en & import("./more").MoreStrings;

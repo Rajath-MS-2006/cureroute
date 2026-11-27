@@ -1,4 +1,5 @@
 import type { Slot } from "@/lib/nlp";
+import type { Profile } from "@/lib/risk";
 
 export type FacilityType = "pharmacy" | "hospital" | "clinic";
 
@@ -10,6 +11,9 @@ export interface Pharmacy {
   address: string;
   amenity?: string;
   phone?: string | null;
+  openingHours?: string | null;
+  govt?: boolean;
+  janAushadhi?: boolean;
   inStock: string[];
 }
 
@@ -32,6 +36,10 @@ export interface TriageResult {
   slots: Partial<Record<Slot, string | null>>;
   /** Slot values written in the result's UI language (from the backend phrasebook). */
   slotsDisplay?: Partial<Record<Slot, string | null>>;
+  /** Optional details about the person (age, pregnancy, temperature, conditions). Client-only. */
+  profile?: Profile;
+  /** What the person typed or said, in order (used for targeted warnings). */
+  inputs?: string[];
   redFlags: string[];
   allergies: string[];
   createdAt: number;
