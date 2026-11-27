@@ -1,0 +1,6 @@
+{"tokens": ["I", "have", "fever", "for", "3", "days"], "labels": ["O", "O", "B-SYMPTOM", "B-DURATION", "I-DURATION", "I-DURATION"]}
+{"tokens": ["my", "headache", "is", "severe"], "labels": ["O", "B-SYMPTOM", "O", "B-SEVERITY"]}
+{"tokens": ["cough", "since", "yesterday", "and", "sore", "throat"], "labels": ["B-SYMPTOM", "B-DURATION", "I-DURATION", "O", "B-SYMPTOM", "I-SYMPTOM"]}
+{"tokens": ["I", "feel", "mild", "stomach", "pain"], "labels": ["O", "O", "B-SEVERITY", "B-SYMPTOM", "I-SYMPTOM"]}
+{"tokens": ["back", "pain", "for", "a", "week", ",", "7/10"], "labels": ["B-SYMPTOM", "I-SYMPTOM", "B-DURATION", "I-DURATION", "I-DURATION", "O", "B-SEVERITY"]}
+{"tokens": ["nausea", "and", "vomiting", "since", "morning"], "labels": ["B-SYMPTOM", "O", "B-SYMPTOM", "B-DURATION", "I-DURATION"]}

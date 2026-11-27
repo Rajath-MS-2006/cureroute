@@ -1,0 +1,32 @@
+# --- API ---------------------------------------------------------------
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+pydantic>=2.6
+pyyaml>=6.0
+requests>=2.31
+httpx>=0.27            # only for smoke_test.py (FastAPI TestClient)
+
+# --- ML core -----------------------------------------------------------
+# Install torch first with the build matching your hardware: https://pytorch.org/get-started/locally/
+torch>=2.2
+# transformers 5.x removed Flax support, which ClinicalT5 conversion needs -> stay on 4.x
+transformers>=4.46,<5
+huggingface_hub>=0.23
+accelerate>=0.30
+sentencepiece>=0.2
+sacremoses>=0.1        # BioGPT / Marian tokenisation helpers
+protobuf>=4.25
+numpy>=1.26,<2.3
+soundfile>=0.12
+pillow>=10
+pypdfium2>=4           # PDF prescriptions -> image for LLaVA
+
+# --- evaluation & NER training ----------------------------------------
+sacrebleu>=2.4
+rouge-score>=0.1.2
+seqeval>=1.2.2
+
+# --- optional ----------------------------------------------------------
+# bitsandbytes>=0.43   # 4-bit LLaVA (CUDA only; set LLAVA_4BIT=1)
+# jax[cpu]  flax       # ONLY to convert ClinicalT5 weights once (python download_models.py --only summarizer)

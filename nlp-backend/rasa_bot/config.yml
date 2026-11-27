@@ -1,0 +1,24 @@
+# Rasa 3.6 pipeline. Entity extraction here only matters for `rasa shell` testing:
+# in production the FastAPI service fills the slots with ClinicalBERT and sends the
+# intent "/request_triage" directly, bypassing Rasa NLU.
+recipe: default.v1
+assistant_id: cureroute-triage
+language: en
+
+pipeline:
+  - name: WhitespaceTokenizer
+  - name: RegexFeaturizer
+  - name: LexicalSyntacticFeaturizer
+  - name: CountVectorsFeaturizer
+  - name: CountVectorsFeaturizer
+    analyzer: char_wb
+    min_ngram: 1
+    max_ngram: 4
+  - name: DIETClassifier
+    epochs: 100
+    constrain_similarities: true
+  - name: EntitySynonymMapper
+
+policies:
+  - name: MemoizationPolicy
+  - name: RulePolicy

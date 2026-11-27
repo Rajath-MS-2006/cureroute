@@ -1,0 +1,3 @@
+# Install in a SEPARATE virtualenv with Python 3.10 (Rasa 3.6 does not support 3.11+
+# and pins numpy/tensorflow versions that conflict with the ML stack).
+rasa==3.6.21

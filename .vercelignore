@@ -1,0 +1,9 @@
+# Never upload local secrets or build output
+.env*
+.next
+node_modules
+tsconfig.tsbuildinfo
+.claude
+# The Python NLP backend can't run on Vercel (needs PyTorch, GPU-sized models, Rasa)
+nlp-backend
+data

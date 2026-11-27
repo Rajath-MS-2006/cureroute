@@ -1,0 +1,364 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { LanguageCode } from "@/context/LanguageContext";
+import type { ChatMessage, TriageResult } from "@/types";
+import { toUiError, type UiError } from "@/lib/errors";
+import { addHistory, historyEnabled } from "@/lib/history";
+import {
+  absoluteAudioUrl,
+  checkHealth,
+  makeSessionId,
+  postImage,
+  postRerender,
+  postReset,
+  postText,
+  type Slot,
+  type TriageTextResponse,
+} from "@/lib/nlp";
+
+export const MAX_INPUT_CHARS = 2000; // mirrors MAX_INPUT_CHARS in nlp-backend/config.py
+export const MAX_FILE_BYTES = 10 * 1024 * 1024; // mirrors MAX_IMAGE_BYTES
+export const ACCEPTED_FILE_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+
+export type Phase = "idle" | "collecting" | "done";
+export type Busy = null | "sending" | "rerendering";
+export type BackendStatus = "checking" | "online" | "offline";
+
+export interface Attachment {
+  name: string;
+  size: number;
+  type: string;
+  preview: string | null;
+  status: "reading" | "done" | "error";
+  allergies: string[];
+  medications: string[];
+  error?: UiError;
+}
+
+const SLOTS: Slot[] = ["symptoms", "duration", "severity"];
+const uid = () => Math.random().toString(36).slice(2, 10);
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * All conversation state and every call to the NLP backend live here, so the
+ * UI components stay presentational. Server-side slot state is keyed by
+ * `sessionId`; the client mirrors the slots the server reports back.
+ */
+export function useTriage(language: LanguageCode) {
+  const [sessionId, setSessionId] = useState(makeSessionId);
+  const [draft, setDraft] = useState("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [slots, setSlots] = useState<Partial<Record<Slot, string | null>>>({});
+  const [awaiting, setAwaiting] = useState<Slot | null>(null);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [busy, setBusy] = useState<Busy>(null);
+  const [result, setResult] = useState<TriageResult | null>(null);
+  const [error, setError] = useState<UiError | null>(null);
+  const [notice, setNotice] = useState<UiError | null>(null);
+  const [backend, setBackend] = useState<BackendStatus>("checking");
+  const [attachment, setAttachment] = useState<Attachment | null>(null);
+  const [lastVia, setLastVia] = useState<ChatMessage["via"]>("text");
+
+  const abortRef = useRef<AbortController | null>(null);
+  const imageAbortRef = useRef<AbortController | null>(null);
+  const lastFailedRef = useRef<{ text: string; via: ChatMessage["via"]; display?: string } | null>(null);
+  const promptAudioRef = useRef<HTMLAudioElement | null>(null);
+  const langRef = useRef(language);
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    langRef.current = language;
+    messagesRef.current = messages;
+  });
+
+  // ── Backend reachability ────────────────────────────────────────────────
+  const recheck = useCallback(async () => {
+    setBackend((b) => (b === "online" ? b : "checking"));
+    const ok = await checkHealth();
+    setBackend(ok ? "online" : "offline");
+    return ok;
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const run = async () => {
+      const ok = await checkHealth();
+      if (alive) setBackend(ok ? "online" : "offline");
+    };
+    run();
+    const id = setInterval(run, 20_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      imageAbortRef.current?.abort();
+      promptAudioRef.current?.pause();
+    },
+    []
+  );
+
+  // ── Applying a response ─────────────────────────────────────────────────
+  const apply = useCallback(
+    (data: TriageTextResponse, via: ChatMessage["via"], userTexts: string[]) => {
+      const nextSlots: Partial<Record<Slot, string | null>> = {};
+      for (const s of SLOTS) nextSlots[s] = data.slots?.[s] ?? null;
+
+      if (data.status === "needs_info") {
+        const slot = (SLOTS.find((s) => s === data.missing_slots?.[0]) ?? null) as Slot | null;
+        setSlots(nextSlots);
+        setAwaiting(slot);
+        setPhase("collecting");
+        setMessages((m) => [...m, { id: uid(), role: "assistant", text: data.message, slot: slot ?? undefined }]);
+        const url = absoluteAudioUrl(data.audio_url);
+        if (via === "voice" && url) {
+          promptAudioRef.current?.pause();
+          const a = new Audio(url);
+          promptAudioRef.current = a;
+          a.play().catch(() => undefined);
+        }
+        return;
+      }
+
+      const res: TriageResult = {
+        status: data.status,
+        severity: data.severity,
+        requires_doctor: data.requires_doctor,
+        message: data.message,
+        responseLanguage: data.response_language,
+        englishText: data.response_language !== "en" ? data.message_en : undefined,
+        translationQuality: data.translation_quality,
+        audioUrl: absoluteAudioUrl(data.audio_url),
+        // The backend resets its slots after a finished round; keep what we last knew if it sent none.
+        slots: Object.values(nextSlots).some(Boolean) ? nextSlots : slots,
+        redFlags: data.red_flags ?? [],
+        allergies: data.allergies ?? [],
+        createdAt: Date.now(),
+      };
+      setSlots(res.slots);
+      setAwaiting(null);
+      setResult(res);
+      setPhase("done");
+      if (historyEnabled()) {
+        addHistory({ id: uid(), createdAt: res.createdAt, language: data.response_language, inputs: userTexts, result: res });
+        window.dispatchEvent(new Event("cureroute:history"));
+      }
+    },
+    [slots]
+  );
+
+  // ── Sending a turn ──────────────────────────────────────────────────────
+  const send = useCallback(
+    async (raw?: string, via: ChatMessage["via"] = "text", display?: string) => {
+      if (busy) return; // guards double submits
+      const text = (raw ?? draft).trim();
+      if (!text) {
+        setError({ key: "emptyInput" });
+        return;
+      }
+      if (text.length > MAX_INPUT_CHARS) {
+        setError({ key: "tooLong", vars: { max: MAX_INPUT_CHARS } });
+        return;
+      }
+      setError(null);
+      setNotice(null);
+      lastFailedRef.current = null;
+      const userMsg: ChatMessage = { id: uid(), role: "user", text: display ?? text, via };
+      setMessages((m) => [...m, userMsg]);
+      if (raw === undefined || raw === draft) setDraft("");
+      setBusy("sending");
+      setLastVia(via);
+      const ctrl = new AbortController();
+      abortRef.current = ctrl;
+      try {
+        const data = await postText(sessionId, text, langRef.current, via === "voice", ctrl.signal);
+        setBackend("online");
+        const userTexts = [...messagesRef.current.filter((m) => m.role === "user").map((m) => m.text)];
+        apply(data, via, userTexts);
+      } catch (e) {
+        // Roll back the optimistic message and give the text back so nothing typed is lost.
+        setMessages((m) => m.filter((x) => x.id !== userMsg.id));
+        if (via !== "quick") setDraft((d) => (d.trim() ? d : text));
+        const ue = toUiError(e);
+        if (ue) {
+          if (ue.key === "errOffline") setBackend("offline");
+          lastFailedRef.current = { text, via, display };
+          setError(ue);
+        }
+      } finally {
+        if (abortRef.current === ctrl) abortRef.current = null;
+        setBusy(null);
+      }
+    },
+    [busy, draft, sessionId, apply]
+  );
+
+  const retry = useCallback(() => {
+    const last = lastFailedRef.current;
+    if (!last) return;
+    if (last.via !== "quick") setDraft("");
+    void send(last.text, last.via, last.display);
+  }, [send]);
+
+  const cancel = useCallback(() => abortRef.current?.abort(), []);
+
+  // ── Language switch after a finished result: re-translate it server-side ─
+  const shownLangRef = useRef(language);
+  useEffect(() => {
+    if (shownLangRef.current === language) return;
+    shownLangRef.current = language;
+    if (phase !== "done" || !result) return;
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    // State updates happen asynchronously (after the effect), not inside the effect body.
+    Promise.resolve()
+      .then(() => {
+        setBusy("rerendering");
+        setNotice(null);
+        return postRerender(sessionId, language, lastVia === "voice", ctrl.signal);
+      })
+      .then((data) => {
+        setResult((prev) =>
+          prev
+            ? {
+                ...prev,
+                message: data.message,
+                responseLanguage: data.response_language,
+                englishText: data.response_language !== "en" ? data.message_en : undefined,
+                translationQuality: data.translation_quality,
+                audioUrl: absoluteAudioUrl(data.audio_url),
+              }
+            : prev
+        );
+      })
+      .catch((e) => {
+        const ue = toUiError(e);
+        if (ue) setNotice({ key: "rerenderFailed", detail: ue.detail });
+      })
+      .finally(() => {
+        if (abortRef.current !== ctrl) return; // a newer request owns the busy state
+        abortRef.current = null;
+        setBusy(null);
+      });
+  }, [language, phase, result, sessionId, lastVia]);
+
+  // ── Resetting ───────────────────────────────────────────────────────────
+  const clearConversation = useCallback(() => {
+    abortRef.current?.abort();
+    promptAudioRef.current?.pause();
+    setMessages([]);
+    setSlots({});
+    setAwaiting(null);
+    setResult(null);
+    setPhase("idle");
+    setError(null);
+    setNotice(null);
+    lastFailedRef.current = null;
+  }, []);
+
+  /** Full restart: forget the server session (and the allergies read from any attachment). */
+  const restart = useCallback(() => {
+    clearConversation();
+    imageAbortRef.current?.abort();
+    void postReset(sessionId);
+    setSessionId(makeSessionId());
+    setAttachment(null);
+  }, [clearConversation, sessionId]);
+
+  /** Start another assessment but keep the server session, so prescription allergies still apply. */
+  const checkAnother = useCallback(() => {
+    clearConversation();
+    setDraft("");
+  }, [clearConversation]);
+
+  // ── Prescription attachment → /api/triage/image ─────────────────────────
+  const attach = useCallback(
+    async (file: File) => {
+      setError(null);
+      if (!ACCEPTED_FILE_TYPES.includes(file.type)) {
+        setError({ key: "fileType" });
+        return;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        setError({ key: "fileSize" });
+        return;
+      }
+      let dataUrl: string;
+      try {
+        dataUrl = await readFileAsDataUrl(file);
+      } catch {
+        setError({ key: "fileRead" });
+        return;
+      }
+      const base: Attachment = {
+        name: file.name,
+        size: file.size,
+        type: file.type,
+        preview: file.type.startsWith("image/") ? dataUrl : null,
+        status: "reading",
+        allergies: [],
+        medications: [],
+      };
+      setAttachment(base);
+      imageAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      imageAbortRef.current = ctrl;
+      try {
+        const res = await postImage(sessionId, dataUrl, ctrl.signal);
+        setAttachment({ ...base, status: "done", allergies: res.allergies ?? [], medications: res.medications ?? [] });
+      } catch (e) {
+        const ue = toUiError(e);
+        if (ue) setAttachment({ ...base, status: "error", error: ue });
+      }
+    },
+    [sessionId]
+  );
+
+  /** Removing a prescription must also drop its allergies from the server session. */
+  const removeAttachment = useCallback(() => {
+    const draftNow = draft;
+    restart();
+    setDraft(draftNow);
+  }, [draft, restart]);
+
+  return {
+    sessionId,
+    draft,
+    setDraft,
+    messages,
+    slots,
+    awaiting,
+    phase,
+    busy,
+    result,
+    error,
+    setError,
+    notice,
+    setNotice,
+    backend,
+    recheck,
+    attachment,
+    send,
+    retry,
+    cancel,
+    restart,
+    checkAnother,
+    attach,
+    removeAttachment,
+  };
+}
+
+export type TriageController = ReturnType<typeof useTriage>;

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+models/
+tmp_audio/
+third_party/
+.env

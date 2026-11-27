@@ -1,0 +1,74 @@
+version: "3.1"
+
+intents:
+  - greet
+  - goodbye
+  - request_triage
+  - inform
+
+entities:
+  - symptom
+  - duration
+  - severity
+
+# The three triage slots. FastAPI pre-fills them from ClinicalBERT via tracker events;
+# the from_entity / from_text mappings below make the same bot usable in `rasa shell`.
+slots:
+  symptoms:
+    type: text
+    influence_conversation: false
+    mappings:
+      - type: from_entity
+        entity: symptom
+      - type: from_text
+        conditions:
+          - active_loop: triage_form
+            requested_slot: symptoms
+  duration:
+    type: text
+    influence_conversation: false
+    mappings:
+      - type: from_entity
+        entity: duration
+      - type: from_text
+        conditions:
+          - active_loop: triage_form
+            requested_slot: duration
+  severity:
+    type: text
+    influence_conversation: false
+    mappings:
+      - type: from_entity
+        entity: severity
+      - type: from_text
+        conditions:
+          - active_loop: triage_form
+            requested_slot: severity
+
+# Follow-ups are asked in this order; a filled slot is skipped.
+forms:
+  triage_form:
+    required_slots:
+      - symptoms
+      - duration
+      - severity
+
+responses:
+  utter_greet:
+    - text: "Hello! I'm CureRoute's triage assistant. Please describe your symptoms."
+  utter_ask_symptoms:
+    - text: "Please tell me what symptoms you are experiencing."
+  utter_ask_duration:
+    - text: "How long have you had these symptoms? (for example: 2 days, 1 week)"
+  utter_ask_severity:
+    - text: "On a scale of 1 to 10, how severe is it?"
+  # Machine-readable completion signal read by nlp-backend/pipeline/dialog.py
+  utter_triage_complete:
+    - custom:
+        triage_complete: true
+  utter_goodbye:
+    - text: "Take care! Consult a healthcare provider if symptoms persist."
+
+session_config:
+  session_expiration_time: 60
+  carry_over_slots_to_new_session: false

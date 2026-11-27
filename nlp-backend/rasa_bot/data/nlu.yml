@@ -1,0 +1,52 @@
+version: "3.1"
+
+nlu:
+  - intent: greet
+    examples: |
+      - hi
+      - hello
+      - hey there
+      - good morning
+      - namaste
+
+  - intent: goodbye
+    examples: |
+      - bye
+      - goodbye
+      - thank you, bye
+      - see you later
+
+  - intent: request_triage
+    examples: |
+      - I feel sick
+      - I need medical advice
+      - check my symptoms
+      - I am not feeling well
+      - can you help me with my health problem
+      - I want to know what to take for my illness
+
+  - intent: inform
+    examples: |
+      - I have a [headache](symptom)
+      - I have had [fever](symptom) for [3 days](duration)
+      - my [stomach pain](symptom) is [severe](severity)
+      - [cough](symptom) and [sore throat](symptom) since [yesterday](duration)
+      - it started [two days ago](duration)
+      - about [a week](duration)
+      - [5 days](duration)
+      - since [last night](duration)
+      - for [2 weeks](duration)
+      - it is [mild](severity)
+      - [moderate](severity)
+      - [severe](severity)
+      - [7/10](severity)
+      - [8 out of 10](severity)
+      - I have [body ache](symptom) and [chills](symptom)
+      - [back pain](symptom) for [10 days](duration), [6/10](severity)
+      - [nausea](symptom) and [vomiting](symptom) since [this morning](duration)
+      - my [throat pain](symptom) is [mild](severity)
+      - I've been having [diarrhea](symptom) for [3 days](duration)
+      - [dizziness](symptom) and [fatigue](symptom)
+      - [rash](symptom) and [itching](symptom) for [4 days](duration)
+      - [joint pain](symptom) is [moderate](severity)
+      - [runny nose](symptom) for [a few days](duration)

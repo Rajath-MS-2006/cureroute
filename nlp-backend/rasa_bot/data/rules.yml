@@ -1,0 +1,36 @@
+version: "3.1"
+
+rules:
+  - rule: Greet
+    steps:
+      - intent: greet
+      - action: utter_greet
+
+  - rule: Say goodbye
+    steps:
+      - intent: goodbye
+      - action: utter_goodbye
+
+  # FastAPI sends "/request_triage" after filling slots from ClinicalBERT.
+  - rule: Start triage form (explicit request)
+    steps:
+      - intent: request_triage
+      - action: triage_form
+      - active_loop: triage_form
+
+  # Lets a user starting with symptom text in `rasa shell` open the form too.
+  - rule: Start triage form (symptom information)
+    steps:
+      - intent: inform
+      - action: triage_form
+      - active_loop: triage_form
+
+  - rule: Submit triage form
+    condition:
+      - active_loop: triage_form
+    steps:
+      - action: triage_form
+      - active_loop: null
+      - slot_was_set:
+          - requested_slot: null
+      - action: utter_triage_complete

@@ -1,0 +1,2 @@
+{"symptoms": ["headache", "fever"], "duration": "for 3 days", "severity": "7/10", "turns": ["I have a headache and fever", "for 3 days", "7"], "allergies": [], "reference": "Patient reports headache and fever for 3 days with severity 7/10."}
+{"symptoms": ["cough"], "duration": "since yesterday", "severity": "mild", "turns": ["cough", "since yesterday", "mild"], "allergies": ["penicillin"], "reference": "Patient reports a mild cough since yesterday. Known allergies: penicillin."}
