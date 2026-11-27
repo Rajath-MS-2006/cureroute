@@ -127,14 +127,8 @@ export function useTriage(language: LanguageCode) {
         setSlots(nextSlots);
         setAwaiting(slot);
         setPhase("collecting");
+        // Read-aloud of follow-up questions is handled by the shared speaker (Conversation.tsx).
         setMessages((m) => [...m, { id: uid(), role: "assistant", text: data.message, slot: slot ?? undefined }]);
-        const url = absoluteAudioUrl(data.audio_url);
-        if (via === "voice" && url) {
-          promptAudioRef.current?.pause();
-          const a = new Audio(url);
-          promptAudioRef.current = a;
-          a.play().catch(() => undefined);
-        }
         return;
       }
 

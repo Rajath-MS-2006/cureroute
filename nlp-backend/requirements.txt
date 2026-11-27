@@ -30,3 +30,6 @@ seqeval>=1.2.2
 # --- optional ----------------------------------------------------------
 # bitsandbytes>=0.43   # 4-bit LLaVA (CUDA only; set LLAVA_4BIT=1)
 # jax[cpu]  flax       # ONLY to convert ClinicalT5 weights once (python download_models.py --only summarizer)
+
+# --- read-aloud voices (pipeline/speech.py) ---------------------------
+edge-tts>=7.0

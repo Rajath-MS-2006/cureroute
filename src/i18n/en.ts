@@ -256,6 +256,9 @@ export const en = {
   speechNetwork: "Speech recognition needs an internet connection. Please check it and try again.",
   speechLangUnsupported: "Your browser can't recognise speech in this language. Please type instead.",
 
+  noVoiceForLang: "No voice for {lang} is available right now, so that part wasn't read aloud.",
+  readQuestion: "Read the question aloud",
+
   footer: "For general information only. Not a substitute for professional medical care.",
   footerTech: "Local NLP pipeline · Maps © OpenStreetMap contributors",
 };

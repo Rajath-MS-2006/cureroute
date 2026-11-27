@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { Activity, Check, Mic, RotateCcw } from "lucide-react";
+import { Activity, Check, Loader2, Mic, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import type { TriageController } from "@/hooks/useTriage";
 import type { Slot } from "@/lib/nlp";
 import { Button, TypingDots, cx } from "@/components/ui";
+import { speakable, useSpeaker } from "@/lib/speaker";
 
 const ORDER: Slot[] = ["symptoms", "duration", "severity"];
 
@@ -57,10 +58,26 @@ export function ProgressSteps({ triage }: { triage: TriageController }) {
 }
 
 export default function Conversation({ triage }: { triage: TriageController }) {
-  const { t } = useLanguage();
-  const { messages, busy, awaiting, phase, send, restart } = triage;
+  const { t, currentLanguage } = useLanguage();
+  const { messages, busy, awaiting, phase, send, restart, capabilities } = triage;
   const endRef = useRef<HTMLDivElement>(null);
   const sending = busy === "sending";
+  const speaker = useSpeaker();
+  const serverSpeech = !!capabilities?.speech;
+  const questionText = (m: (typeof messages)[number]) => (m.slot ? t[`ask_${m.slot}`] : m.text);
+  const readQuestion = (m: (typeof messages)[number]) =>
+    void speaker.speak(`q-${m.id}`, [{ lang: currentLanguage, text: speakable(questionText(m)) }], serverSpeech);
+
+  // If the person answered by voice, read the next question aloud in their language.
+  const lastSpokenRef = useRef<string | null>(null);
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    const prev = messages[messages.length - 2];
+    if (last?.role === "assistant" && prev?.via === "voice" && lastSpokenRef.current !== last.id) {
+      lastSpokenRef.current = last.id;
+      void speaker.speak(`q-${last.id}`, [{ lang: currentLanguage, text: speakable(last.slot ? t[`ask_${last.slot}`] : last.text) }], serverSpeech);
+    }
+  }, [messages, currentLanguage, serverSpeech, speaker, t]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -106,8 +123,23 @@ export default function Conversation({ triage }: { triage: TriageController }) {
               </span>
               <div className="max-w-[85%] sm:max-w-[75%] rounded-2xl rounded-tl-md bg-surface border border-line px-4 py-2.5 text-[15px] text-fg shadow-card">
                 <span className="sr-only">{t.assistant}: </span>
-                {m.slot ? t[`ask_${m.slot}`] : m.text}
+                {questionText(m)}
               </div>
+              <button
+                type="button"
+                onClick={() => (speaker.playingId === `q-${m.id}` ? speaker.stop() : readQuestion(m))}
+                aria-label={speaker.playingId === `q-${m.id}` ? t.stopReading : t.readQuestion}
+                title={speaker.playingId === `q-${m.id}` ? t.stopReading : t.readQuestion}
+                className="mt-1 h-8 w-8 shrink-0 inline-flex items-center justify-center rounded-full text-muted hover:text-primary hover:bg-primary/10 cursor-pointer"
+              >
+                {speaker.loadingId === `q-${m.id}` ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden />
+                ) : speaker.playingId === `q-${m.id}` ? (
+                  <VolumeX className="w-4 h-4" aria-hidden />
+                ) : (
+                  <Volume2 className="w-4 h-4" aria-hidden />
+                )}
+              </button>
             </li>
           )
         )}

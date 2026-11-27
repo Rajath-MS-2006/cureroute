@@ -95,7 +95,7 @@ function Shell() {
                     {t.backToCurrent}
                   </Button>
                 </div>
-                <ResultsPanel result={viewing.result} readOnly onFindCare={findCare} />
+                <ResultsPanel result={viewing.result} readOnly onFindCare={findCare} serverSpeech={!!triage.capabilities?.speech} />
               </>
             ) : (
               <>
@@ -125,6 +125,7 @@ function Shell() {
                       rerendering={busy === "rerendering"}
                       notice={notice}
                       onDismissNotice={() => setNotice(null)}
+                      serverSpeech={!!triage.capabilities?.speech}
                     />
                   </div>
                 )}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertOctagon,
   AlertTriangle,
@@ -27,6 +27,7 @@ import type { TriageResult, Urgency } from "@/types";
 import type { UiError } from "@/lib/errors";
 import { cleanSlot, parseReport, severityWasUnspecified, stripMarkdown, urgencyOf, type ParsedReport } from "@/lib/assessment";
 import { Button, Card, ErrorAlert, RichText, SectionTitle, cx } from "@/components/ui";
+import { speakable, stopSpeaking, useSpeaker, type SpeechSegment } from "@/lib/speaker";
 
 const LEVEL = {
   emergency: { icon: AlertOctagon, tone: "danger", ring: "border-danger/50", soft: "bg-danger/10", text: "text-danger", dot: "bg-danger" },
@@ -92,23 +93,53 @@ interface ResultsPanelProps {
   notice?: UiError | null;
   onDismissNotice?: () => void;
   readOnly?: boolean;
+  /** The backend offers POST /api/speak (neural voices per language). */
+  serverSpeech?: boolean;
 }
 
-export default function ResultsPanel({ result, onFindCare, onCheckAnother, rerendering, notice, onDismissNotice, readOnly }: ResultsPanelProps) {
-  const { t, getLocale } = useLanguage();
+export default function ResultsPanel({ result, onFindCare, onCheckAnother, rerendering, notice, onDismissNotice, readOnly, serverSpeech = false }: ResultsPanelProps) {
+  const { t, getLocale, currentLanguage } = useLanguage();
   const report = useMemo(() => parseReport(result.message), [result.message]);
   const englishReport = useMemo(() => (result.englishText ? parseReport(result.englishText) : null), [result.englishText]);
   const urgency = urgencyOf(result);
   const level = LEVEL[urgency];
   const LevelIcon = level.icon;
   const [copied, setCopied] = useState(false);
-  const speech = useSpeech(result);
-  const responseLocale = LANGUAGE_MAP[(result.responseLanguage as LanguageCode) in LANGUAGE_MAP ? (result.responseLanguage as LanguageCode) : "en"].locale;
+  const speaker = useSpeaker();
+  const speakId = `result-${result.createdAt}`;
+  const speaking = speaker.playingId === speakId;
+  const responseLang: LanguageCode = result.responseLanguage in LANGUAGE_MAP ? (result.responseLanguage as LanguageCode) : "en";
+  useEffect(() => () => stopSpeaking(), [result.message]);
 
   const [assessment, remedies, doctor] = result.status === "complete" ? [report.sections[0], report.sections[1], report.sections[2]] : [undefined, undefined, undefined];
   const emergencyBody = result.status === "emergency" ? report.sections.flatMap((s) => s.paragraphs) : [];
 
   const text = () => summaryText(t, result, report, getLocale());
+
+  /** Read aloud: our guidance in the UI language, the backend's report in its own language. */
+  const readAloud = () => {
+    const level = urgencyOf(result);
+    const guidance = [
+      level === "emergency" ? `${t.emergencyTitle}. ${t.emergencyLead}` : urgencyLabel(t, level),
+      level === "emergency" ? "" : { urgent: t.urgUrgentDesc, routine: t.urgRoutineDesc, selfcare: t.urgSelfcareDesc }[level],
+      `${t.nextStepsTitle}.`,
+      ...nextSteps(t, level),
+      ...(level === "emergency" ? [] : [`${t.whyTitle}.`, ...reasons(t, result)]),
+    ].filter(Boolean);
+    const body = [
+      ...report.sections.flatMap((s) => [s.heading ? `${s.heading}.` : "", ...s.paragraphs, ...s.items]),
+      report.disclaimer ?? "",
+    ].filter(Boolean);
+    const segments: SpeechSegment[] = [
+      { lang: currentLanguage, text: speakable(guidance.join("\n")) },
+      { lang: responseLang, text: speakable(body.join("\n")), audioUrl: result.audioUrl },
+    ];
+    // Merge when both are in the same language (and the second isn't pre-made audio).
+    const merged = segments[0].lang === segments[1].lang && !segments[1].audioUrl
+      ? [{ lang: currentLanguage, text: `${segments[0].text}. ${segments[1].text}` }]
+      : segments;
+    void speaker.speak(speakId, merged, serverSpeech);
+  };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text());
@@ -320,12 +351,15 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
             {t.findCare}
           </Button>
         )}
-        {speech.available && (
-          <Button variant="secondary" onClick={() => (speech.speaking ? speech.stop() : speech.play(responseLocale))} aria-pressed={speech.speaking}>
-            {speech.speaking ? <VolumeX className="w-4 h-4" aria-hidden /> : <Volume2 className="w-4 h-4" aria-hidden />}
-            {speech.speaking ? t.stopReading : t.readAloud}
-          </Button>
-        )}
+        <Button
+          variant="secondary"
+          onClick={() => (speaking ? speaker.stop() : readAloud())}
+          aria-pressed={speaking}
+          loading={speaker.loadingId === speakId}
+        >
+          {speaker.loadingId === speakId ? null : speaking ? <VolumeX className="w-4 h-4" aria-hidden /> : <Volume2 className="w-4 h-4" aria-hidden />}
+          {speaking ? t.stopReading : t.readAloud}
+        </Button>
         <Button variant="secondary" onClick={copy} aria-live="polite">
           {copied ? <CheckCircle2 className="w-4 h-4 text-success" aria-hidden /> : <Copy className="w-4 h-4" aria-hidden />}
           {copied ? t.copied : t.copy}
@@ -346,65 +380,16 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
         )}
       </div>
 
+      {!speaking && speaker.missing.length > 0 && (
+        <p className="text-xs text-warning" role="status">
+          {fmt(t.noVoiceForLang, { lang: speaker.missing.map((l) => LANGUAGE_MAP[l].nativeLabel).join(", ") })}
+        </p>
+      )}
+
       <p className="text-xs text-subtle leading-relaxed">
         {report.disclaimer ? stripMarkdown(report.disclaimer) : t.disclaimerText} ·{" "}
         {fmt(t.generatedAt, { date: new Date(result.createdAt).toLocaleString(getLocale(), { dateStyle: "medium", timeStyle: "short" }) })}
       </p>
     </section>
   );
-}
-
-/** Backend FastSpeech2 audio when available, otherwise the browser's speech synthesis. */
-function useSpeech(result: TriageResult) {
-  const [speaking, setSpeaking] = useState(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const hasSynth = typeof window !== "undefined" && "speechSynthesis" in window;
-  const available = !!result.audioUrl || hasSynth;
-
-  const stop = useCallback(() => {
-    audioRef.current?.pause();
-    audioRef.current = null;
-    if (hasSynth) window.speechSynthesis.cancel();
-    setSpeaking(false);
-  }, [hasSynth]);
-
-  const synth = useCallback(
-    (locale: string) => {
-      if (!hasSynth) return;
-      const text = stripMarkdown(result.message).replace(/\n+/g, ". ");
-      const u = new SpeechSynthesisUtterance(text);
-      const voices = window.speechSynthesis.getVoices();
-      const prefix = locale.split("-")[0];
-      u.voice = voices.find((v) => v.lang === locale) ?? voices.find((v) => v.lang.startsWith(prefix)) ?? null;
-      u.lang = locale;
-      u.rate = 0.95;
-      u.onend = () => setSpeaking(false);
-      u.onerror = () => setSpeaking(false);
-      window.speechSynthesis.cancel();
-      window.speechSynthesis.speak(u);
-      setSpeaking(true);
-    },
-    [hasSynth, result.message]
-  );
-
-  const play = useCallback(
-    (locale: string) => {
-      stop();
-      if (result.audioUrl) {
-        const a = new Audio(result.audioUrl);
-        audioRef.current = a;
-        a.onended = () => setSpeaking(false);
-        a.onerror = () => synth(locale); // audio expired on the server → browser voice
-        setSpeaking(true);
-        a.play().catch(() => synth(locale));
-        return;
-      }
-      synth(locale);
-    },
-    [result.audioUrl, stop, synth]
-  );
-
-  useEffect(() => stop, [stop, result.message]);
-
-  return { available, speaking, play, stop };
 }

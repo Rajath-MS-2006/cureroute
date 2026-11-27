@@ -158,10 +158,12 @@ export interface Capabilities {
   voice: boolean;
   vision: boolean;
   tts: boolean;
+  /** POST /api/speak: read-aloud voice for any text in en/hi/kn/ta/te. */
+  speech: boolean;
 }
 
 /** Older backends don't report capabilities; assume the full local pipeline. */
-const FULL: Capabilities = { triage: true, translation: true, voice: true, vision: true, tts: true };
+const FULL: Capabilities = { triage: true, translation: true, voice: true, vision: true, tts: true, speech: false };
 
 /** Returns the server's capabilities, or null when it can't be reached. */
 export async function checkHealth(timeoutMs = 8000): Promise<Capabilities | null> {
@@ -185,5 +187,21 @@ export async function postReset(sessionId: string): Promise<void> {
     await fetch(`${NLP_BASE}/api/triage/reset`, json({ session_id: sessionId }));
   } catch {
     /* best effort */
+  }
+}
+
+/** Speak `text` in `language`'s voice on the server. Returns MP3 audio. */
+export async function postSpeak(text: string, language: string, signal?: AbortSignal): Promise<Blob> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 45_000);
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener("abort", onAbort);
+  try {
+    const res = await fetch(`${NLP_BASE}/api/speak`, { ...json({ text, language }), signal: ctrl.signal });
+    if (!res.ok) throw new NlpError(`Speech failed (${res.status})`, res.status);
+    return await res.blob();
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
   }
 }

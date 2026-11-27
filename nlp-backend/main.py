@@ -24,11 +24,11 @@ from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
 import config
-from pipeline import asr, dialog, ner, tts, triage, vision
+from pipeline import asr, dialog, ner, speech, tts, triage, vision
 from pipeline.registry import ModelUnavailable, get_device, registry
 from pipeline.sessions import SESSION_ID_RE, store
 
@@ -114,6 +114,12 @@ class RerenderRequest(BaseModel):
     _s = field_validator("session_id")(_check_sid)
 
 
+class SpeakRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=4000)
+    language: str = "en"
+    _l = field_validator("language")(_check_lang)
+
+
 class ResetRequest(BaseModel):
     session_id: str
     _s = field_validator("session_id")(_check_sid)
@@ -167,6 +173,7 @@ def capabilities() -> Dict[str, bool]:
         "voice": ml and bool(shutil.which("ffmpeg")),
         "vision": ml and _has("PIL"),
         "tts": (lambda st: st["repo_present"] and st["python_exists"])(tts.tts_status()),
+        "speech": speech.available(),
     }
 
 
@@ -271,6 +278,22 @@ def triage_rerender(req: RerenderRequest) -> Dict[str, Any]:
 def triage_reset(req: ResetRequest) -> Dict[str, str]:
     store.drop(req.session_id)
     return {"status": "ok"}
+
+
+@app.post("/api/speak")
+async def speak(req: SpeakRequest) -> Response:
+    """Speak `text` with the voice for `language` (MP3). Used by the web app's Read-aloud buttons."""
+    if not req.text.strip():
+        raise HTTPException(400, "Text must not be empty.")
+    try:
+        audio = await speech.synthesize(req.text, req.language)
+    except ModelUnavailable as exc:
+        raise _unavailable(exc) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return Response(content=audio, media_type="audio/mpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 _AUDIO_NAME = re.compile(r"^[0-9a-f]{32}\.wav$")
