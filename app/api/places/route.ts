@@ -37,6 +37,9 @@ const GOVT_NAME = /\b(government|govt|cghs|primary health|community health|\bphc
 const CACHE = new Map<string, { at: number; data: Facility[] }>();
 const TTL = 15 * 60_000;
 
+// Public Overpass servers can take 15-40 s when busy; allow the function enough time.
+export const maxDuration = 60;
+
 const num = (v: string | null) => (v === null || v.trim() === "" ? NaN : Number(v));
 
 function toFacility(el: OverpassElement): Facility | null {
@@ -103,13 +106,15 @@ export async function GET(request: NextRequest) {
   }
 
   const around = `around:${radius},${lat.toFixed(6)},${lng.toFixed(6)}`;
-  const query = `[out:json][timeout:20];(
-    nwr["amenity"~"^(pharmacy|hospital|clinic|doctors)$"](${around});
-    nwr["healthcare"~"^(centre|hospital|clinic)$"](${around});
+  const query = `[out:json][timeout:40];(
+    node["amenity"~"^(pharmacy|hospital|clinic|doctors)$"](${around});
+    way["amenity"~"^(pharmacy|hospital|clinic|doctors)$"](${around});
+    node["healthcare"="centre"](${around});
+    way["healthcare"="centre"](${around});
   );out center tags;`;
 
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20_000);
+  const timer = setTimeout(() => ctrl.abort(), 45_000);
   let elements: OverpassElement[] | null = null;
   let error = "";
   try {
