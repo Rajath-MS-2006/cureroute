@@ -251,6 +251,11 @@ export const en = {
   liteTypeEnglish: "This server can't translate yet. Please describe your symptoms in English. Questions stay in your language, but the advice will be in English. Emergency warning signs are still detected in your language.",
   errNeedsEnglish: "This server can't translate that yet. Please describe your symptoms in English.",
 
+  browserSpeechNote: "Voice is transcribed by your browser's speech recognition (in Chrome and Edge, the audio is sent to Google or Microsoft to convert it to text).",
+  speakEnglish: "Please speak in English.",
+  speechNetwork: "Speech recognition needs an internet connection. Please check it and try again.",
+  speechLangUnsupported: "Your browser can't recognise speech in this language. Please type instead.",
+
   footer: "For general information only. Not a substitute for professional medical care.",
   footerTech: "Local NLP pipeline · Maps © OpenStreetMap contributors",
 };

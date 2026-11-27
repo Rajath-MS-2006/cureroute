@@ -2,9 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUp, Info, Loader2, Mic, Paperclip, Square, Trash2 } from "lucide-react";
-import { useLanguage } from "@/context/LanguageContext";
+import { LANGUAGE_MAP, useLanguage } from "@/context/LanguageContext";
 import { ACCEPTED_FILE_TYPES, MAX_INPUT_CHARS, type TriageController } from "@/hooks/useTriage";
-import { MAX_RECORDING_SECONDS, useVoiceInput } from "@/hooks/useVoiceInput";
+import { MAX_RECORDING_SECONDS, browserSpeechAvailable, useVoiceInput } from "@/hooks/useVoiceInput";
 import AttachmentCard from "@/components/AttachmentCard";
 import { Button, ErrorAlert, TypingDots, cx } from "@/components/ui";
 
@@ -14,17 +14,27 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
   const { t, currentLanguage } = useLanguage();
   const { draft, setDraft, send, busy, error, setError, retry, cancel, attachment, attach, removeAttachment, backend, recheck, capabilities } = triage;
   // Features the connected server can't provide are disabled with a reason, never faked.
-  const canVoice = capabilities?.voice !== false;
+  // Voice: the server's speech model when it has one, otherwise the browser's own recognition.
+  const serverVoice = capabilities?.voice !== false;
+  const [hasBrowserSpeech] = useState(browserSpeechAvailable);
+  const voiceEngine = serverVoice ? "server" : "browser";
+  const canVoice = serverVoice || hasBrowserSpeech;
   const canAttach = capabilities?.vision !== false;
   const noTranslation = capabilities?.translation === false && currentLanguage !== "en";
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [heard, setHeard] = useState(false);
-  const voice = useVoiceInput(currentLanguage, (text) => {
-    setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text));
-    setHeard(true);
-    requestAnimationFrame(() => textareaRef.current?.focus());
-  });
+  // Without a translation model the server only understands English, so listen for English then.
+  const speechLocale = capabilities?.translation === false ? "en-IN" : LANGUAGE_MAP[currentLanguage].locale;
+  const voice = useVoiceInput(
+    currentLanguage,
+    (text) => {
+      setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text));
+      setHeard(true);
+      requestAnimationFrame(() => textareaRef.current?.focus());
+    },
+    { engine: voiceEngine, locale: speechLocale }
+  );
 
   const sending = busy === "sending";
   const recording = voice.state === "recording";
@@ -99,6 +109,12 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
           )}
         />
 
+        {recording && voice.interim && (
+          <p className="mx-4 mb-2 rounded-lg bg-surface-2 px-3 py-2 text-sm text-fg italic" aria-live="polite">
+            {voice.interim}
+          </p>
+        )}
+
         {heard && !locked && draft && (
           <p className="mx-4 mb-1 flex items-center gap-1.5 text-xs text-primary">
             <Info className="w-3.5 h-3.5 shrink-0" aria-hidden />
@@ -157,7 +173,7 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
                 onClick={voice.start}
                 disabled={locked || !canVoice}
                 aria-label={canVoice ? t.voiceInput : t.voiceUnavailable}
-                title={canVoice ? t.voiceInput : t.voiceUnavailable}
+                title={!canVoice ? t.voiceUnavailable : voiceEngine === "browser" ? `${t.voiceInput}. ${t.browserSpeechNote}` : t.voiceInput}
               >
                 {transcribing ? <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden /> : <Mic className="w-5 h-5" aria-hidden />}
               </Button>
@@ -202,6 +218,13 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
           )}
         </div>
       </div>
+
+      {voiceEngine === "browser" && hasBrowserSpeech && (recording || heard) && (
+        <p className="flex items-start gap-2 text-xs text-subtle">
+          <Info className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden />
+          {capabilities?.translation === false ? `${t.browserSpeechNote} ${t.speakEnglish}` : t.browserSpeechNote}
+        </p>
+      )}
 
       {noTranslation && (
         <p className="flex items-start gap-2 rounded-xl border border-info/30 bg-info/8 px-3 py-2 text-xs text-muted">
