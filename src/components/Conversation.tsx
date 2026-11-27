@@ -7,6 +7,7 @@ import type { TriageController } from "@/hooks/useTriage";
 import type { Slot } from "@/lib/nlp";
 import { Button, TypingDots, cx } from "@/components/ui";
 import { speakable, useSpeaker } from "@/lib/speaker";
+import SpeedControl from "@/components/SpeedControl";
 
 const ORDER: Slot[] = ["symptoms", "duration", "severity"];
 
@@ -193,6 +194,11 @@ export default function Conversation({ triage }: { triage: TriageController }) {
       )}
 
       {showQuick && <p className="pl-10 text-xs text-subtle">{t.followupHint}</p>}
+      {speaker.playingId?.startsWith("q-") && (
+        <div className="pl-10 animate-fade-in">
+          <SpeedControl />
+        </div>
+      )}
       <div ref={endRef} />
     </section>
   );

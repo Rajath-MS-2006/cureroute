@@ -231,5 +231,7 @@ export const hi: Partial<UIStrings> = {
   noVoiceForLang: "अभी {lang} की आवाज़ उपलब्ध नहीं है, इसलिए वह हिस्सा पढ़ा नहीं गया।",
   readQuestion: "सवाल सुनें",
 
+  speechSpeed: "गति",
+
   footer: "केवल सामान्य जानकारी के लिए। पेशेवर चिकित्सा देखभाल का विकल्प नहीं।",
 };

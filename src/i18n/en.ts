@@ -259,6 +259,8 @@ export const en = {
   noVoiceForLang: "No voice for {lang} is available right now, so that part wasn't read aloud.",
   readQuestion: "Read the question aloud",
 
+  speechSpeed: "Speed",
+
   footer: "For general information only. Not a substitute for professional medical care.",
   footerTech: "Local NLP pipeline · Maps © OpenStreetMap contributors",
 };

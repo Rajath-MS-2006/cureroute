@@ -25,9 +25,24 @@ interface SpeakerState {
   loadingId: string | null;
   /** Languages that had no voice on this device the last time something was read. */
   missing: LanguageCode[];
+  /** Playback speed, 0.5x - 2x, remembered on this device. */
+  rate: number;
 }
 
-let state: SpeakerState = { playingId: null, loadingId: null, missing: [] };
+export const MIN_RATE = 0.5;
+export const MAX_RATE = 2;
+const RATE_KEY = "cureroute.speechRate";
+
+function storedRate(): number {
+  try {
+    const v = Number(localStorage.getItem(RATE_KEY));
+    return v >= MIN_RATE && v <= MAX_RATE ? v : 1;
+  } catch {
+    return 1;
+  }
+}
+
+let state: SpeakerState = { playingId: null, loadingId: null, missing: [], rate: typeof window === "undefined" ? 1 : storedRate() };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<SpeakerState>) => {
   state = { ...state, ...patch };
@@ -37,6 +52,18 @@ const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
+
+/** Change the speed; applies immediately to audio that is already playing. */
+export function setSpeechRate(rate: number) {
+  const r = Math.min(MAX_RATE, Math.max(MIN_RATE, Math.round(rate * 20) / 20));
+  set({ rate: r });
+  if (currentAudio) currentAudio.playbackRate = r;
+  try {
+    localStorage.setItem(RATE_KEY, String(r));
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 let run = 0;
 let currentAudio: HTMLAudioElement | null = null;
@@ -80,6 +107,8 @@ function playUrl(url: string, myRun: number): Promise<boolean> {
   return new Promise((resolve) => {
     if (myRun !== run) return resolve(true);
     const a = new Audio(url);
+    a.preservesPitch = true; // faster/slower without sounding chipmunk-like
+    a.playbackRate = state.rate;
     currentAudio = a;
     a.onended = () => resolve(true);
     a.onerror = () => resolve(false);
@@ -105,7 +134,7 @@ async function playBrowser(text: string, voice: SpeechSynthesisVoice, myRun: num
       const u = new SpeechSynthesisUtterance(c);
       u.voice = voice;
       u.lang = voice.lang;
-      u.rate = 0.95;
+      u.rate = state.rate; // browser voices pick up a new speed from the next sentence
       u.onend = () => resolve();
       u.onerror = () => resolve();
       window.speechSynthesis.speak(u);
@@ -154,7 +183,7 @@ export async function speak(id: string, segments: SpeechSegment[], serverSpeech:
 
 export function useSpeaker() {
   const s = useSyncExternalStore(subscribe, () => state, () => state);
-  return { ...s, speak, stop: stopSpeaking };
+  return { ...s, speak, stop: stopSpeaking, setRate: setSpeechRate };
 }
 
 /** Plain text for speaking: no markdown, emoji or warning signs. */

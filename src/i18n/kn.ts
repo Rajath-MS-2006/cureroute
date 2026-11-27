@@ -231,5 +231,7 @@ export const kn: Partial<UIStrings> = {
   noVoiceForLang: "ಈಗ {lang} ಧ್ವನಿ ಲಭ್ಯವಿಲ್ಲ, ಆದ್ದರಿಂದ ಆ ಭಾಗವನ್ನು ಓದಲಾಗಿಲ್ಲ.",
   readQuestion: "ಪ್ರಶ್ನೆಯನ್ನು ಕೇಳಿ",
 
+  speechSpeed: "ವೇಗ",
+
   footer: "ಸಾಮಾನ್ಯ ಮಾಹಿತಿಗಾಗಿ ಮಾತ್ರ. ವೃತ್ತಿಪರ ವೈದ್ಯಕೀಯ ಆರೈಕೆಗೆ ಬದಲಿಯಲ್ಲ.",
 };

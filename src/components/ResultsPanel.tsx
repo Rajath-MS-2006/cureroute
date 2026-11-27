@@ -28,6 +28,7 @@ import type { UiError } from "@/lib/errors";
 import { cleanSlot, parseReport, severityWasUnspecified, stripMarkdown, urgencyOf, type ParsedReport } from "@/lib/assessment";
 import { Button, Card, ErrorAlert, RichText, SectionTitle, cx } from "@/components/ui";
 import { speakable, stopSpeaking, useSpeaker, type SpeechSegment } from "@/lib/speaker";
+import SpeedControl from "@/components/SpeedControl";
 
 const LEVEL = {
   emergency: { icon: AlertOctagon, tone: "danger", ring: "border-danger/50", soft: "bg-danger/10", text: "text-danger", dot: "bg-danger" },
@@ -122,13 +123,20 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
     const guidance = [
       level === "emergency" ? `${t.emergencyTitle}. ${t.emergencyLead}` : urgencyLabel(t, level),
       level === "emergency" ? "" : { urgent: t.urgUrgentDesc, routine: t.urgRoutineDesc, selfcare: t.urgSelfcareDesc }[level],
-      `${t.nextStepsTitle}.`,
       ...nextSteps(t, level),
-      ...(level === "emergency" ? [] : [`${t.whyTitle}.`, ...reasons(t, result)]),
+      ...(level === "emergency" ? [] : reasons(t, result)),
     ].filter(Boolean);
+    // Read the content only: section headings ("Assessment", ...) and the
+    // "MEDICAL DISCLAIMER:" label are for the eyes, not the ears.
     const body = [
-      ...report.sections.flatMap((s) => [s.heading ? `${s.heading}.` : "", ...s.paragraphs, ...s.items]),
-      report.disclaimer ?? "",
+      ...report.sections.flatMap((s, i) =>
+        // Keep only the "When to see a doctor" heading (3rd section): its items are
+        // "If ..." clauses that don't make sense spoken without it.
+        result.status === "complete" && i === 2 && s.heading && s.items.length
+          ? [`${s.heading}: ${s.items.join("; ")}`]
+          : [...s.paragraphs, ...s.items]
+      ),
+      (report.disclaimer ?? "").replace(/^[^:]{1,40}:\s*/, ""),
     ].filter(Boolean);
     const segments: SpeechSegment[] = [
       { lang: currentLanguage, text: speakable(guidance.join("\n")) },
@@ -136,7 +144,7 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
     ];
     // Merge when both are in the same language (and the second isn't pre-made audio).
     const merged = segments[0].lang === segments[1].lang && !segments[1].audioUrl
-      ? [{ lang: currentLanguage, text: `${segments[0].text}. ${segments[1].text}` }]
+      ? [{ lang: currentLanguage, text: `${segments[0].text} ${segments[1].text}` }]
       : segments;
     void speaker.speak(speakId, merged, serverSpeech);
   };
@@ -360,6 +368,7 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
           {speaker.loadingId === speakId ? null : speaking ? <VolumeX className="w-4 h-4" aria-hidden /> : <Volume2 className="w-4 h-4" aria-hidden />}
           {speaking ? t.stopReading : t.readAloud}
         </Button>
+        <SpeedControl />
         <Button variant="secondary" onClick={copy} aria-live="polite">
           {copied ? <CheckCircle2 className="w-4 h-4 text-success" aria-hidden /> : <Copy className="w-4 h-4" aria-hidden />}
           {copied ? t.copied : t.copy}
