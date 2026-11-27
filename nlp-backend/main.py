@@ -136,6 +136,7 @@ class TriageResponse(BaseModel):
     requires_doctor: bool
     audio_url: Optional[str] = None
     slots: Dict[str, Optional[str]] = {}
+    slots_display: Dict[str, Optional[str]] = {}
     missing_slots: List[str] = []
     summary_en: Optional[str] = None
     summary_source: Optional[str] = None
@@ -174,6 +175,8 @@ def capabilities() -> Dict[str, bool]:
         "vision": ml and _has("PIL"),
         "tts": (lambda st: st["repo_present"] and st["python_exists"])(tts.tts_status()),
         "speech": speech.available(),
+        # Hand-translated phrasebook: hi/kn/ta/te output + keyword understanding without MT.
+        "phrasebook": True,
     }
 
 

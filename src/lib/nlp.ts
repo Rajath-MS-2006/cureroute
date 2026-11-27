@@ -20,6 +20,7 @@ export interface TriageTextResponse {
   requires_doctor: boolean;
   audio_url: string | null;
   slots: Record<string, string | null>;
+  slots_display?: Record<string, string | null>;
   missing_slots: string[];
   summary_en?: string | null;
   red_flags?: string[];
@@ -160,10 +161,12 @@ export interface Capabilities {
   tts: boolean;
   /** POST /api/speak: read-aloud voice for any text in en/hi/kn/ta/te. */
   speech: boolean;
+  /** Hand-translated phrasebook: hi/kn/ta/te answers and keyword understanding without an MT model. */
+  phrasebook: boolean;
 }
 
 /** Older backends don't report capabilities; assume the full local pipeline. */
-const FULL: Capabilities = { triage: true, translation: true, voice: true, vision: true, tts: true, speech: false };
+const FULL: Capabilities = { triage: true, translation: true, voice: true, vision: true, tts: true, speech: false, phrasebook: false };
 
 /** Returns the server's capabilities, or null when it can't be reached. */
 export async function checkHealth(timeoutMs = 8000): Promise<Capabilities | null> {

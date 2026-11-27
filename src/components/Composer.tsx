@@ -20,12 +20,16 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
   const voiceEngine = serverVoice ? "server" : "browser";
   const canVoice = serverVoice || hasBrowserSpeech;
   const canAttach = capabilities?.vision !== false;
-  const noTranslation = capabilities?.translation === false && currentLanguage !== "en";
+  // Without an MT model the server may still understand common symptom words via its phrasebook.
+  const understandsLanguage = capabilities?.translation !== false || !!capabilities?.phrasebook;
+  const noTranslation = !understandsLanguage && currentLanguage !== "en";
+  const phrasebookOnly = capabilities?.translation === false && !!capabilities?.phrasebook && currentLanguage !== "en";
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [heard, setHeard] = useState(false);
   // Without a translation model the server only understands English, so listen for English then.
-  const speechLocale = capabilities?.translation === false ? "en-IN" : LANGUAGE_MAP[currentLanguage].locale;
+  // Listen in the selected language whenever the server can understand it.
+  const speechLocale = understandsLanguage ? LANGUAGE_MAP[currentLanguage].locale : "en-IN";
   const voice = useVoiceInput(
     currentLanguage,
     (text) => {
@@ -222,7 +226,14 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
       {voiceEngine === "browser" && hasBrowserSpeech && (recording || heard) && (
         <p className="flex items-start gap-2 text-xs text-subtle">
           <Info className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden />
-          {capabilities?.translation === false ? `${t.browserSpeechNote} ${t.speakEnglish}` : t.browserSpeechNote}
+          {understandsLanguage ? t.browserSpeechNote : `${t.browserSpeechNote} ${t.speakEnglish}`}
+        </p>
+      )}
+
+      {phrasebookOnly && (
+        <p className="flex items-start gap-2 rounded-xl border border-info/30 bg-info/8 px-3 py-2 text-xs text-muted">
+          <Info className="w-4 h-4 text-info shrink-0" aria-hidden />
+          {t.litePhrasebook}
         </p>
       )}
 

@@ -141,6 +141,7 @@ export function useTriage(language: LanguageCode) {
         englishText: data.response_language !== "en" ? data.message_en : undefined,
         translationQuality: data.translation_quality,
         audioUrl: absoluteAudioUrl(data.audio_url),
+        slotsDisplay: data.slots_display,
         // The backend resets its slots after a finished round; keep what we last knew if it sent none.
         slots: Object.values(nextSlots).some(Boolean) ? nextSlots : slots,
         redFlags: data.red_flags ?? [],
@@ -242,6 +243,7 @@ export function useTriage(language: LanguageCode) {
                 englishText: data.response_language !== "en" ? data.message_en : undefined,
                 translationQuality: data.translation_quality,
                 audioUrl: absoluteAudioUrl(data.audio_url),
+                slotsDisplay: data.slots_display ?? prev.slotsDisplay,
               }
             : prev
         );

@@ -30,6 +30,8 @@ export interface TriageResult {
   /** Absolute URL of FastSpeech2 audio for this result (when the TTS model is available). */
   audioUrl?: string;
   slots: Partial<Record<Slot, string | null>>;
+  /** Slot values written in the result's UI language (from the backend phrasebook). */
+  slotsDisplay?: Partial<Record<Slot, string | null>>;
   redFlags: string[];
   allergies: string[];
   createdAt: number;

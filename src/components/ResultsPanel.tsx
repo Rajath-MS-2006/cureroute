@@ -45,15 +45,20 @@ function nextSteps(t: UIStrings, u: Urgency) {
   return { emergency: t.nextEmergency, urgent: t.nextUrgent, routine: t.nextRoutine, selfcare: t.nextSelfcare }[u];
 }
 
+/** A slot value in the person's language when the backend supplied one, else as recorded. */
+function shown(r: TriageResult, k: "symptoms" | "duration" | "severity"): string | null {
+  return cleanSlot(r.slotsDisplay?.[k] ?? r.slots[k]);
+}
+
 function reasons(t: UIStrings, r: TriageResult): string[] {
   const out: string[] = [];
   if (r.status === "emergency") {
     out.push(r.redFlags.length ? fmt(t.reasonRedFlags, { x: r.redFlags.join(", ") }) : t.urgEmergencyDesc);
     return out;
   }
-  const sev = cleanSlot(r.slots.severity);
+  const sev = shown(r, "severity");
   out.push(sev ? fmt(t.reasonSeverity, { x: sev }) : severityWasUnspecified(r) ? t.reasonUnspecified : "");
-  const dur = cleanSlot(r.slots.duration);
+  const dur = shown(r, "duration");
   if (dur) out.push(fmt(t.reasonDuration, { x: dur }));
   return out.filter(Boolean);
 }
@@ -69,9 +74,9 @@ export function summaryText(t: UIStrings, r: TriageResult, report: ParsedReport,
     ...reasons(t, r).map((x) => `• ${x}`),
     "",
     `${t.summaryTitle}:`,
-    `• ${t.symptomsLabel}: ${cleanSlot(r.slots.symptoms) ?? t.notGiven}`,
-    `• ${t.durationLabel}: ${cleanSlot(r.slots.duration) ?? t.notGiven}`,
-    `• ${t.severityLabel}: ${cleanSlot(r.slots.severity) ?? t.notGiven}`,
+    `• ${t.symptomsLabel}: ${shown(r, "symptoms") ?? t.notGiven}`,
+    `• ${t.durationLabel}: ${shown(r, "duration") ?? t.notGiven}`,
+    `• ${t.severityLabel}: ${shown(r, "severity") ?? t.notGiven}`,
     "",
     `${t.nextStepsTitle}:`,
     ...nextSteps(t, u).map((x) => `• ${x}`),
@@ -257,11 +262,11 @@ export default function ResultsPanel({ result, onFindCare, onCheckAnother, reren
           <SectionTitle icon={<ClipboardCheck className="w-4 h-4" />}>{t.summaryTitle}</SectionTitle>
           <dl className="mt-3 divide-y divide-line text-sm">
             {(["symptoms", "duration", "severity"] as const).map((k) => {
-              const v = cleanSlot(result.slots[k]);
+              const v = shown(result, k);
               return (
                 <div key={k} className="flex gap-3 py-2 first:pt-0 last:pb-0">
                   <dt className="w-24 shrink-0 text-muted">{{ symptoms: t.symptomsLabel, duration: t.durationLabel, severity: t.severityLabel }[k]}</dt>
-                  <dd className={cx("min-w-0 break-words", v ? "text-fg font-medium" : "text-subtle italic")} lang="en">
+                  <dd className={cx("min-w-0 break-words", v ? "text-fg font-medium" : "text-subtle italic")}>
                     {v ?? t.notGiven}
                   </dd>
                 </div>

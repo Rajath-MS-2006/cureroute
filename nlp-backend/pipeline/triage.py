@@ -11,7 +11,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import config
-from . import dialog, generate, ner, safety, summarize, translate, tts
+from . import dialog, generate, ner, phrasebook, safety, summarize, translate, tts
 from .phrases import phrase, phrase_list, question_for
 from .registry import ModelUnavailable
 from .sessions import Session
@@ -56,8 +56,20 @@ def _localise(parts: Dict[str, Any], lang: str, degraded: List[str]) -> Tuple[st
             translated = translate.from_english_many([assessment, *remedies], lang)
             assessment, remedies = translated[0], translated[1:]
         except ModelUnavailable as exc:
-            degraded.append(f"mt-output-unavailable: {exc}")
-            resp_lang = "en"  # never mix languages: fall back to a fully English answer
+            pb_remedies = phrasebook.remedies(remedies, lang) if phrasebook.covers(lang) else []
+            if pb_remedies and parts.get("slots") is not None:
+                # No MT model: use the hand-translated phrasebook (all of the lite pipeline's
+                # sentences are covered); drop any untranslated model sentence rather than mix languages.
+                sl = parts["slots"]
+                syms = [x.strip() for x in (sl.get("symptoms") or "").split(",") if x.strip()]
+                assessment = phrasebook.summary(syms, sl.get("duration"), sl.get("severity"),
+                                                parts.get("allergies", []), lang)
+                remedies = pb_remedies
+                parts["_phrasebook"] = True
+                degraded.append(f"mt-output-unavailable, phrasebook used: {exc}")
+            else:
+                degraded.append(f"mt-output-unavailable: {exc}")
+                resp_lang = "en"  # never mix languages: fall back to a fully English answer
     return (build_markdown(resp_lang, parts, assessment, remedies),
             speech_text(resp_lang, parts, assessment, remedies), resp_lang)
 
@@ -90,13 +102,16 @@ def _base(session: Session, language: str, ext_mode: str, engine: str) -> Dict[s
 def _finish_render(session: Session, resp: Dict[str, Any], parts: Dict[str, Any], language: str,
                    want_audio: bool) -> Dict[str, Any]:
     degraded: List[str] = resp["degraded"]
+    parts.pop("_phrasebook", None)
     md, speech, resp_lang = _localise(parts, language, degraded)
+    used_phrasebook = bool(parts.pop("_phrasebook", False))
     md_en = build_markdown("en", parts, parts.get("assessment", ""), list(parts.get("remedies", [])))
     resp.update({
         "message": md,
         "message_en": md_en,
         "response_language": resp_lang,
-        "translation_quality": "low" if resp_lang in config.LOW_QUALITY_MT_LANGS else "ok",
+        "translation_quality": "ok" if used_phrasebook or resp_lang not in config.LOW_QUALITY_MT_LANGS else "low",
+        "slots_display": phrasebook.display_slots(parts.get("slots") or resp.get("slots") or {}, language),
         "audio_url": _audio(speech, resp_lang, want_audio, degraded),
     })
     return resp
@@ -112,11 +127,11 @@ def run_text_turn(session: Session, text: str, language: str, want_audio: bool =
         try:
             text_en = translate.to_english(text, src) if src != "en" else text
         except ModelUnavailable:
-            # Emergency screening must never depend on the MT model: the native-script
-            # red-flag lexicon still runs on the original text. Otherwise surface the 503.
-            if not safety.find_red_flags("", text, src):
+            # No MT model: keyword-spot symptoms/duration/severity with the phrasebook.
+            # Emergency screening never depends on MT - the native red-flag lexicon runs below.
+            text_en = phrasebook.to_english(text, src)
+            if not text_en and not safety.find_red_flags("", text, src) and not phrasebook.covers(src):
                 raise
-            text_en = ""
 
         # 2) emergency screening on the English AND the original text
         red_flags = safety.find_red_flags(text_en, text, src)
@@ -143,7 +158,7 @@ def run_text_turn(session: Session, text: str, language: str, want_audio: bool =
 
         # 4) emergencies skip generation entirely
         if red_flags:
-            parts = {"kind": "emergency", "red_flags": red_flags}
+            parts = {"kind": "emergency", "red_flags": red_flags, "slots": session.slots()}
             resp = {**base, "status": "emergency", "severity": "high", "requires_doctor": True,
                     "slots": session.slots(), "missing_slots": [], "summary_en": None,
                     "red_flags": red_flags, "dialog_engine": "safety-override"}
@@ -187,7 +202,7 @@ def run_text_turn(session: Session, text: str, language: str, want_audio: bool =
             base["degraded"].append(str(ginfo["degraded"]))
 
         severity = safety.classify(session.severity, [])
-        parts = {"kind": "complete", "assessment": summary, "remedies": remedies,
+        parts = {"kind": "complete", "assessment": summary, "remedies": remedies, "slots": session.slots(),
                  "allergies": list(session.allergies), "severity": severity,
                  "requires_doctor": severity != "low"}
         resp = {**base, "status": "complete", "severity": severity, "requires_doctor": severity != "low",
