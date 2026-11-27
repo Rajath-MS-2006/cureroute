@@ -12,7 +12,11 @@ const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, 
 
 export default function Composer({ triage, mode }: { triage: TriageController; mode: "start" | "reply" }) {
   const { t, currentLanguage } = useLanguage();
-  const { draft, setDraft, send, busy, error, setError, retry, cancel, attachment, attach, removeAttachment, backend, recheck } = triage;
+  const { draft, setDraft, send, busy, error, setError, retry, cancel, attachment, attach, removeAttachment, backend, recheck, capabilities } = triage;
+  // Features the connected server can't provide are disabled with a reason, never faked.
+  const canVoice = capabilities?.voice !== false;
+  const canAttach = capabilities?.vision !== false;
+  const noTranslation = capabilities?.translation === false && currentLanguage !== "en";
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [heard, setHeard] = useState(false);
@@ -141,9 +145,9 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
                 size="icon"
                 variant="ghost"
                 onClick={() => fileRef.current?.click()}
-                disabled={locked || attachment?.status === "reading"}
-                aria-label={t.attach}
-                title={t.attach}
+                disabled={locked || attachment?.status === "reading" || !canAttach}
+                aria-label={canAttach ? t.attach : t.attachUnavailable}
+                title={canAttach ? t.attach : t.attachUnavailable}
               >
                 <Paperclip className="w-5 h-5" aria-hidden />
               </Button>
@@ -151,9 +155,9 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
                 size="icon"
                 variant="ghost"
                 onClick={voice.start}
-                disabled={locked}
-                aria-label={t.voiceInput}
-                title={t.voiceInput}
+                disabled={locked || !canVoice}
+                aria-label={canVoice ? t.voiceInput : t.voiceUnavailable}
+                title={canVoice ? t.voiceInput : t.voiceUnavailable}
               >
                 {transcribing ? <Loader2 className="w-5 h-5 animate-spin text-primary" aria-hidden /> : <Mic className="w-5 h-5" aria-hidden />}
               </Button>
@@ -198,6 +202,13 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
           )}
         </div>
       </div>
+
+      {noTranslation && (
+        <p className="flex items-start gap-2 rounded-xl border border-info/30 bg-info/8 px-3 py-2 text-xs text-muted">
+          <Info className="w-4 h-4 text-info shrink-0" aria-hidden />
+          {t.liteTypeEnglish}
+        </p>
+      )}
 
       <p id="composer-hint" className="hidden sm:block text-center text-xs text-subtle">
         {t.sendHint}

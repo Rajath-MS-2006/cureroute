@@ -29,3 +29,18 @@ prescription image/PDF (base64) ─► [LLaVA] ─► allergies (stored in the s
 
 ## Known limitations
 Romanised Indic text ("mujhe bukhar hai") is treated as English. Synthetic NER training data. Sessions are in-memory (single process). Not a medical device.
+
+## Hosting on Render (lite, CPU-only)
+
+`render.yaml` (repo root) deploys this API as a Render web service **without the ML models**
+(`requirements-render.txt`): English triage works through the rule-based NER, the local dialog
+policy, the template summary and curated self-care advice; emergency red flags are screened in all
+five languages. Translation, voice (ASR/TTS) and prescription reading (LLaVA) need the full
+`requirements.txt` plus a GPU host, and report themselves unavailable via `GET /health` ->
+`capabilities`, which the web app uses to disable those controls.
+
+1. Render dashboard -> **New** -> **Blueprint** -> select this repository -> **Apply**.
+2. Copy the service URL (e.g. `https://cureroute-api.onrender.com`).
+3. In Vercel set `NEXT_PUBLIC_NLP_API_URL` to that URL and redeploy.
+
+Free instances sleep after ~15 minutes idle; the first request then takes up to a minute.

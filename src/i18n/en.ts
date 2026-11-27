@@ -246,6 +246,11 @@ export const en = {
   fileSize: "The file must be smaller than 10 MB.",
   fileRead: "Couldn't open this file.",
 
+  voiceUnavailable: "Voice input isn't available on this server.",
+  attachUnavailable: "Reading prescriptions isn't available on this server.",
+  liteTypeEnglish: "This server can't translate yet. Please describe your symptoms in English. Questions stay in your language, but the advice will be in English. Emergency warning signs are still detected in your language.",
+  errNeedsEnglish: "This server can't translate that yet. Please describe your symptoms in English.",
+
   footer: "For general information only. Not a substitute for professional medical care.",
   footerTech: "Local NLP pipeline · Maps © OpenStreetMap contributors",
 };

@@ -13,6 +13,7 @@ import {
   postRerender,
   postReset,
   postText,
+  type Capabilities,
   type Slot,
   type TriageTextResponse,
 } from "@/lib/nlp";
@@ -65,6 +66,7 @@ export function useTriage(language: LanguageCode) {
   const [error, setError] = useState<UiError | null>(null);
   const [notice, setNotice] = useState<UiError | null>(null);
   const [backend, setBackend] = useState<BackendStatus>("checking");
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [lastVia, setLastVia] = useState<ChatMessage["via"]>("text");
 
@@ -82,16 +84,20 @@ export function useTriage(language: LanguageCode) {
   // ── Backend reachability ────────────────────────────────────────────────
   const recheck = useCallback(async () => {
     setBackend((b) => (b === "online" ? b : "checking"));
-    const ok = await checkHealth();
-    setBackend(ok ? "online" : "offline");
-    return ok;
+    // A sleeping free-tier server can take ~a minute to wake, so the manual retry waits longer.
+    const caps = await checkHealth(60_000);
+    if (caps) setCapabilities(caps);
+    setBackend(caps ? "online" : "offline");
+    return !!caps;
   }, []);
 
   useEffect(() => {
     let alive = true;
     const run = async () => {
-      const ok = await checkHealth();
-      if (alive) setBackend(ok ? "online" : "offline");
+      const caps = await checkHealth();
+      if (!alive) return;
+      if (caps) setCapabilities(caps);
+      setBackend(caps ? "online" : "offline");
     };
     run();
     const id = setInterval(run, 20_000);
@@ -191,7 +197,9 @@ export function useTriage(language: LanguageCode) {
         // Roll back the optimistic message and give the text back so nothing typed is lost.
         setMessages((m) => m.filter((x) => x.id !== userMsg.id));
         if (via !== "quick") setDraft((d) => (d.trim() ? d : text));
-        const ue = toUiError(e);
+        let ue = toUiError(e);
+        // A lite server has no translation model: say so plainly for Indian-script input.
+        if (ue?.key === "errUnavailable" && /[ऀ-ൿ]/.test(text)) ue = { key: "errNeedsEnglish", detail: ue.detail };
         if (ue) {
           if (ue.key === "errOffline") setBackend("offline");
           lastFailedRef.current = { text, via, display };
@@ -349,6 +357,7 @@ export function useTriage(language: LanguageCode) {
     notice,
     setNotice,
     backend,
+    capabilities,
     recheck,
     attachment,
     send,

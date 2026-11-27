@@ -1,0 +1,11 @@
+# Lite deployment (e.g. Render free/starter CPU instances): API only, no ML models.
+# English triage runs on the rule-based NER, local dialog policy, template summary
+# and curated self-care advice. Voice, prescription reading and translation report
+# themselves unavailable via GET /health -> capabilities.
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+pydantic>=2.6
+pyyaml>=6.0
+requests>=2.31
+numpy>=1.26,<2.3   # imported at module load by pipeline/asr.py

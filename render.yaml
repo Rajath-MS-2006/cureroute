@@ -1,0 +1,22 @@
+# Render Blueprint: CureRoute NLP backend (lite, CPU-only).
+# Render -> New -> Blueprint -> pick this repo. See nlp-backend/README.md "Render".
+services:
+  - type: web
+    name: cureroute-api
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: nlp-backend
+    buildCommand: pip install -r requirements-render.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DIALOG_ENGINE
+        value: local
+      - key: CORS_ORIGINS
+        value: https://cureroute.vercel.app,http://localhost:3000
+      - key: AUDIO_DIR
+        value: /tmp/cureroute-audio

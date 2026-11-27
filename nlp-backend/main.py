@@ -15,6 +15,7 @@ Run:  uvicorn main:app --host 0.0.0.0 --port 8000
 """
 from __future__ import annotations
 
+import importlib.util
 import logging
 import re
 import shutil
@@ -148,11 +149,33 @@ def _unavailable(exc: ModelUnavailable) -> HTTPException:
 # --------------------------------------------------------------------------- #
 # Endpoints
 # --------------------------------------------------------------------------- #
+def _has(*modules: str) -> bool:
+    return all(importlib.util.find_spec(m) is not None for m in modules)
+
+
+def capabilities() -> Dict[str, bool]:
+    """What this deployment can do, judged from installed libraries (no model is loaded).
+
+    A lite deployment (requirements-render.txt) has none of the ML libraries: English
+    triage still works through the rule-based NER, local dialog policy, template
+    summary and curated self-care advice.
+    """
+    ml = _has("torch", "transformers")
+    return {
+        "triage": True,
+        "translation": ml and _has("sentencepiece"),
+        "voice": ml and bool(shutil.which("ffmpeg")),
+        "vision": ml and _has("PIL"),
+        "tts": (lambda st: st["repo_present"] and st["python_exists"])(tts.tts_status()),
+    }
+
+
 @app.get("/health")
 def health() -> Dict[str, Any]:
     """Cheap status check - never loads a model."""
     return {
         "status": "ok",
+        "capabilities": capabilities(),
         "device": get_device(),
         "ffmpeg": bool(shutil.which("ffmpeg")),
         "registry": registry.status(),

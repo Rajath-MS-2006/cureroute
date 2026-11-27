@@ -152,12 +152,26 @@ export function postRerender(sessionId: string, language: string, wantAudio: boo
   );
 }
 
-export async function checkHealth(): Promise<boolean> {
+export interface Capabilities {
+  triage: boolean;
+  translation: boolean;
+  voice: boolean;
+  vision: boolean;
+  tts: boolean;
+}
+
+/** Older backends don't report capabilities; assume the full local pipeline. */
+const FULL: Capabilities = { triage: true, translation: true, voice: true, vision: true, tts: true };
+
+/** Returns the server's capabilities, or null when it can't be reached. */
+export async function checkHealth(timeoutMs = 8000): Promise<Capabilities | null> {
   try {
-    const res = await fetch(`${NLP_BASE}/health`, { signal: AbortSignal.timeout(3000) });
-    return res.ok;
+    const res = await fetch(`${NLP_BASE}/health`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    const body = await res.json().catch(() => ({}));
+    return { ...FULL, ...(body?.capabilities ?? {}) };
   } catch {
-    return false;
+    return null;
   }
 }
 

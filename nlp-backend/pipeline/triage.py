@@ -109,7 +109,14 @@ def run_text_turn(session: Session, text: str, language: str, want_audio: bool =
     with session.lock:
         # 1) regional text -> English (MarianMT)
         src = translate.detect_script_lang(text) or "en"
-        text_en = translate.to_english(text, src) if src != "en" else text
+        try:
+            text_en = translate.to_english(text, src) if src != "en" else text
+        except ModelUnavailable:
+            # Emergency screening must never depend on the MT model: the native-script
+            # red-flag lexicon still runs on the original text. Otherwise surface the 503.
+            if not safety.find_red_flags("", text, src):
+                raise
+            text_en = ""
 
         # 2) emergency screening on the English AND the original text
         red_flags = safety.find_red_flags(text_en, text, src)
