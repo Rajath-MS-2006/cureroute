@@ -19,7 +19,8 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
   const [hasBrowserSpeech] = useState(browserSpeechAvailable);
   const voiceEngine = serverVoice ? "server" : "browser";
   const canVoice = serverVoice || hasBrowserSpeech;
-  const canAttach = capabilities?.vision !== false;
+  // Prescriptions are read on the device when the server has no vision model, so attaching always works.
+  const canAttach = true;
   // Without an MT model the server may still understand common symptom words via its phrasebook.
   const understandsLanguage = capabilities?.translation !== false || !!capabilities?.phrasebook;
   const noTranslation = !understandsLanguage && currentLanguage !== "en";
@@ -84,7 +85,7 @@ export default function Composer({ triage, mode }: { triage: TriageController; m
       >
         {attachment && (
           <div className="px-3 pt-3 sm:px-4 sm:pt-4">
-            <AttachmentCard attachment={attachment} onRemove={removeAttachment} needsConfirm={triage.phase !== "idle"} />
+            <AttachmentCard attachment={attachment} onRemove={removeAttachment} onDropFinding={triage.dropFinding} needsConfirm={triage.phase !== "idle"} />
           </div>
         )}
 

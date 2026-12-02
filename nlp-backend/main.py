@@ -106,6 +106,24 @@ class ImageRequest(BaseModel):
     _s = field_validator("session_id")(_check_sid)
 
 
+def _clean_terms(v: List[str]) -> List[str]:
+    out: List[str] = []
+    for item in v[:20]:
+        t = re.sub(r"[^\w\s().+-]", "", str(item), flags=re.UNICODE).strip()[:60]
+        if t and t.lower() not in {x.lower() for x in out}:
+            out.append(t)
+    return out
+
+
+class AllergiesRequest(BaseModel):
+    """Allergies / medicines the browser read from a prescription on the device (no image is sent)."""
+    session_id: str
+    allergies: List[str] = []
+    medications: List[str] = []
+    _s = field_validator("session_id")(_check_sid)
+    _a = field_validator("allergies", "medications")(_clean_terms)
+
+
 class RerenderRequest(BaseModel):
     session_id: str
     language: str
@@ -240,6 +258,16 @@ def triage_text(req: TextRequest) -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001
         logger.exception("Text triage failed")
         raise HTTPException(500, f"Triage failed: {type(exc).__name__}: {exc}") from exc
+
+
+@app.post("/api/triage/allergies")
+def triage_allergies(req: AllergiesRequest) -> Dict[str, Any]:
+    """Store allergies found on the device so self-care suggestions avoid them."""
+    session = store.get(req.session_id)
+    with session.lock:
+        session.allergies = req.allergies
+        session.medications = req.medications
+    return {"session_id": req.session_id, "allergies": req.allergies, "medications": req.medications}
 
 
 @app.post("/api/triage/image")

@@ -208,3 +208,13 @@ export async function postSpeak(text: string, language: string, signal?: AbortSi
     signal?.removeEventListener("abort", onAbort);
   }
 }
+
+/** Share allergies/medicines read on the device (no image) so advice avoids them. Best effort. */
+export async function postAllergies(sessionId: string, allergies: string[], medications: string[]): Promise<boolean> {
+  try {
+    const res = await fetch(`${NLP_BASE}/api/triage/allergies`, json({ session_id: sessionId, allergies, medications }));
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

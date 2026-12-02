@@ -263,6 +263,11 @@ export const en = {
 
   litePhrasebook: "This server understands common symptoms in your language, such as fever, headache or cough. Use simple words; durations like \"2 days\" and scores like 7/10 work too.",
 
+  attachLoadingLocal: "Preparing text recognition on this device… {p}%",
+  attachReadingLocal: "Reading your prescription on this device… {p}%",
+  attachLocalNote: "Read on this device with text recognition — the file is not uploaded; only the allergies found are shared to tailor advice. Handwriting is often misread: remove anything wrong.",
+  removeFinding: "Remove {x}",
+
   footer: "For general information only. Not a substitute for professional medical care.",
   footerTech: "Local NLP pipeline · Maps © OpenStreetMap contributors",
 };

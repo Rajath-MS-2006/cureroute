@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { FileText, Loader2, Pill, ShieldAlert, X } from "lucide-react";
-import { useLanguage } from "@/context/LanguageContext";
+import { fmt, useLanguage } from "@/context/LanguageContext";
 import type { Attachment } from "@/hooks/useTriage";
 import { Button, ErrorAlert } from "@/components/ui";
 
@@ -13,10 +13,13 @@ function formatSize(bytes: number) {
 export default function AttachmentCard({
   attachment,
   onRemove,
+  onDropFinding,
   needsConfirm,
 }: {
   attachment: Attachment;
   onRemove: () => void;
+  /** Remove a misread allergy / medicine. */
+  onDropFinding?: (kind: "allergies" | "medications", value: string) => void;
   /** Ask before removing when an assessment is under way (removing restarts it). */
   needsConfirm: boolean;
 }) {
@@ -68,10 +71,22 @@ export default function AttachmentCard({
 
       <div className="mt-2.5" aria-live="polite">
         {status === "reading" && (
-          <p className="flex items-center gap-2 text-sm text-muted">
-            <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden />
-            {t.attachReading}
-          </p>
+          <div className="space-y-1.5">
+            <p className="flex items-center gap-2 text-sm text-muted">
+              <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden />
+              {attachment.mode === "device"
+                ? fmt(attachment.stage === "reading" ? t.attachReadingLocal : t.attachLoadingLocal, { p: attachment.progress ?? 0 })
+                : t.attachReading}
+            </p>
+            {attachment.mode === "device" && (
+              <div className="h-1.5 rounded-full bg-surface-3 overflow-hidden" role="progressbar" aria-valuenow={attachment.progress ?? 0} aria-valuemin={0} aria-valuemax={100}>
+                <div
+                  className="h-full bg-primary transition-[width] duration-300"
+                  style={{ width: `${attachment.stage === "reading" ? 50 + (attachment.progress ?? 0) / 2 : (attachment.progress ?? 0) / 2}%` }}
+                />
+              </div>
+            )}
+          </div>
         )}
         {status === "done" && (attachment.allergies.length > 0 || attachment.medications.length > 0) && (
           <div className="space-y-2">
@@ -83,9 +98,7 @@ export default function AttachmentCard({
                   {t.allergiesLabel}:
                 </span>
                 {attachment.allergies.map((a) => (
-                  <span key={a} className="rounded-full border border-warning/40 bg-warning/10 px-2 py-0.5 text-xs text-fg">
-                    {a}
-                  </span>
+                  <Finding key={a} label={a} tone="warning" onDrop={onDropFinding ? () => onDropFinding("allergies", a) : undefined} />
                 ))}
               </div>
             )}
@@ -96,9 +109,7 @@ export default function AttachmentCard({
                   {t.medicationsLabel}:
                 </span>
                 {attachment.medications.map((m) => (
-                  <span key={m} className="rounded-full border border-line bg-surface px-2 py-0.5 text-xs text-fg">
-                    {m}
-                  </span>
+                  <Finding key={m} label={m} tone="neutral" onDrop={onDropFinding ? () => onDropFinding("medications", m) : undefined} />
                 ))}
               </div>
             )}
@@ -108,8 +119,34 @@ export default function AttachmentCard({
           <p className="text-sm text-muted">{t.attachNone}</p>
         )}
         {status === "error" && attachment.error && <ErrorAlert error={{ ...attachment.error, retryable: false }} extra={<p className="text-xs text-muted mt-0.5">{t.attachFailed}</p>} />}
-        <p className="mt-2 text-[11px] leading-snug text-subtle">{t.attachNote}</p>
+        <p className="mt-2 text-[11px] leading-snug text-subtle">{attachment.mode === "device" ? t.attachLocalNote : t.attachNote}</p>
       </div>
     </div>
+  );
+}
+
+function Finding({ label, tone, onDrop }: { label: string; tone: "warning" | "neutral"; onDrop?: () => void }) {
+  const { t } = useLanguage();
+  return (
+    <span
+      className={
+        tone === "warning"
+          ? "inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning/10 pl-2 pr-1 py-0.5 text-xs text-fg"
+          : "inline-flex items-center gap-1 rounded-full border border-line bg-surface pl-2 pr-1 py-0.5 text-xs text-fg"
+      }
+    >
+      {label}
+      {onDrop && (
+        <button
+          type="button"
+          onClick={onDrop}
+          aria-label={fmt(t.removeFinding, { x: label })}
+          title={fmt(t.removeFinding, { x: label })}
+          className="h-4 w-4 inline-flex items-center justify-center rounded-full text-muted hover:text-danger hover:bg-danger/10 cursor-pointer"
+        >
+          <X className="w-3 h-3" aria-hidden />
+        </button>
+      )}
+    </span>
   );
 }

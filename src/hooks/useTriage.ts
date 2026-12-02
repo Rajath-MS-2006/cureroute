@@ -5,11 +5,13 @@ import type { LanguageCode } from "@/context/LanguageContext";
 import type { ChatMessage, TriageResult } from "@/types";
 import { EMPTY_PROFILE, hasProfile, type Profile } from "@/lib/risk";
 import { toUiError, type UiError } from "@/lib/errors";
+import { scanPrescription } from "@/lib/localScan";
 import { addHistory, historyEnabled } from "@/lib/history";
 import {
   absoluteAudioUrl,
   checkHealth,
   makeSessionId,
+  postAllergies,
   postImage,
   postRerender,
   postReset,
@@ -36,6 +38,11 @@ export interface Attachment {
   allergies: string[];
   medications: string[];
   error?: UiError;
+  /** "device": read in this browser (OCR), nothing uploaded. "server": read by the backend's vision model. */
+  mode: "device" | "server";
+  /** Device OCR progress. */
+  stage?: "loading" | "reading";
+  progress?: number;
 }
 
 const SLOTS: Slot[] = ["symptoms", "duration", "severity"];
@@ -324,11 +331,30 @@ export function useTriage(language: LanguageCode) {
         status: "reading",
         allergies: [],
         medications: [],
+        // Use the server's vision model when it has one; otherwise read it here in the browser.
+        mode: capabilities?.vision ? "server" : "device",
       };
       setAttachment(base);
       imageAbortRef.current?.abort();
       const ctrl = new AbortController();
       imageAbortRef.current = ctrl;
+      if (base.mode === "device") {
+        try {
+          const res = await scanPrescription(
+            file,
+            langRef.current,
+            (stage, progress) => setAttachment((a) => (a && a.status === "reading" ? { ...a, stage, progress } : a)),
+            ctrl.signal
+          );
+          if (ctrl.signal.aborted) return;
+          setAttachment({ ...base, status: "done", allergies: res.allergies, medications: res.medications });
+          if (res.allergies.length || res.medications.length) void postAllergies(sessionId, res.allergies, res.medications);
+        } catch (e) {
+          if (ctrl.signal.aborted) return;
+          setAttachment({ ...base, status: "error", error: { key: "attachFailed", detail: e instanceof Error ? e.message : undefined } });
+        }
+        return;
+      }
       try {
         const res = await postImage(sessionId, dataUrl, ctrl.signal);
         setAttachment({ ...base, status: "done", allergies: res.allergies ?? [], medications: res.medications ?? [] });
@@ -337,7 +363,18 @@ export function useTriage(language: LanguageCode) {
         if (ue) setAttachment({ ...base, status: "error", error: ue });
       }
     },
-    [sessionId]
+    [sessionId, capabilities]
+  );
+
+  /** Remove a wrongly read allergy/medicine (OCR mistakes) and update the server session. */
+  const dropFinding = useCallback(
+    (kind: "allergies" | "medications", value: string) => {
+      if (!attachment) return;
+      const next = { ...attachment, [kind]: attachment[kind].filter((x) => x !== value) };
+      setAttachment(next);
+      void postAllergies(sessionId, next.allergies, next.medications);
+    },
+    [sessionId, attachment]
   );
 
   /** Removing a prescription must also drop its allergies from the server session. */
@@ -373,6 +410,7 @@ export function useTriage(language: LanguageCode) {
     restart,
     checkAnother,
     attach,
+    dropFinding,
     removeAttachment,
   };
 }
